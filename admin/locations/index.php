@@ -176,13 +176,16 @@ ob_start();
 <div class="bg-body rounded-3 border border-secondary-subtle shadow-sm overflow-hidden">
     <div class="px-4 py-3 border-bottom border-secondary-subtle bg-body-tertiary d-flex flex-wrap justify-content-between align-items-center gap-3">
         <h3 class="fw-bold text-dark" id="locationTableTitle">Danh sách bến xe (<?= count($locations) ?>)</h3>
-        <!-- Live search -->
+        <!-- Live search with suggestions -->
         <div class="position-relative" style="min-width:220px;max-width:320px;flex:1;">
             <i class="bi bi-search position-absolute text-muted" style="left:12px;top:50%;transform:translateY(-50%);font-size:.9rem;"></i>
             <input type="text" id="locationSearch"
                 class="w-100 ps-4 pe-3 py-2 border border-secondary-subtle rounded-3 bg-body"
                 placeholder="Tìm bến xe, tỉnh..."
                 autocomplete="off">
+            <!-- Autocomplete Suggestions List -->
+            <ul id="searchSuggestions" class="list-group position-absolute w-100 shadow d-none mt-1" style="top: 100%; left: 0; z-index: 1050; max-height: 250px; overflow-y: auto;">
+            </ul>
         </div>
     </div>
     <div class="table-responsive">
@@ -468,6 +471,7 @@ function bindLocationSearch() {
     const input = document.getElementById('locationSearch');
     const noResults = document.getElementById('locationNoResults');
     const title = document.getElementById('locationTableTitle');
+    const suggestionsBox = document.getElementById('searchSuggestions');
     if (!input) return;
 
     // Chuẩn hóa chuỗi: bỏ dấu + lowercase để so sánh không phân biệt dấu tiếng Việt
@@ -479,13 +483,24 @@ function bindLocationSearch() {
         const q = normalize(this.value.trim());
         const rows = document.querySelectorAll('#locationTableBody .location-row');
         let visible = 0;
+        let suggestions = new Set(); // Dùng Set để lọc trùng lặp gợi ý
 
         rows.forEach(row => {
-            const station  = normalize(row.dataset.station  || '');
-            const province = normalize(row.dataset.province || '');
+            const rawStation = row.dataset.station || '';
+            const rawProvince = row.dataset.province || '';
+            const station  = normalize(rawStation);
+            const province = normalize(rawProvince);
+            
             const match = !q || station.includes(q) || province.includes(q);
             row.style.display = match ? '' : 'none';
-            if (match) visible++;
+            
+            if (match) {
+                visible++;
+                if (q) {
+                    if (station.includes(q)) suggestions.add(rawStation.replace(/(^\w|\s\w)/g, m => m.toUpperCase()));
+                    if (province.includes(q)) suggestions.add(rawProvince.replace(/(^\w|\s\w)/g, m => m.toUpperCase()));
+                }
+            }
         });
 
         // Hàng "không tìm thấy"
@@ -494,8 +509,42 @@ function bindLocationSearch() {
         // Cập nhật tiêu đề bảng
         if (title) {
             title.textContent = q
-                ? 'Danh s\u00e1ch b\u1ebfn xe \u2014 ' + visible + ' k\u1ebft qu\u1ea3'
-                : 'Danh s\u00e1ch b\u1ebfn xe (' + rows.length + ')';
+                ? 'Danh sách bến xe \u2014 ' + visible + ' kết quả'
+                : 'Danh sách bến xe (' + rows.length + ')';
+        }
+
+        // Hiển thị gợi ý (suggestions)
+        if (suggestionsBox) {
+            suggestionsBox.innerHTML = '';
+            if (q && suggestions.size > 0) {
+                suggestionsBox.classList.remove('d-none');
+                suggestions.forEach(suggestion => {
+                    const li = document.createElement('li');
+                    li.className = 'list-group-item list-group-item-action cursor-pointer small py-2';
+                    li.textContent = suggestion;
+                    li.style.cursor = 'pointer';
+                    li.addEventListener('mousedown', function(e) {
+                        e.preventDefault(); // Ngăn mất focus của input
+                        input.value = suggestion;
+                        input.dispatchEvent(new Event('input')); // Kích hoạt lại sự kiện lọc
+                        suggestionsBox.classList.add('d-none');
+                    });
+                    suggestionsBox.appendChild(li);
+                });
+            } else {
+                suggestionsBox.classList.add('d-none');
+            }
+        }
+    });
+
+    // Ẩn gợi ý khi click ra ngoài (blur)
+    input.addEventListener('blur', function() {
+        if (suggestionsBox) suggestionsBox.classList.add('d-none');
+    });
+
+    input.addEventListener('focus', function() {
+        if (this.value.trim() && suggestionsBox && suggestionsBox.children.length > 0) {
+            suggestionsBox.classList.remove('d-none');
         }
     });
 }

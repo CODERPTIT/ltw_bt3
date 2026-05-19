@@ -157,9 +157,11 @@ ob_start();
     <form method="GET" id="orders-filter-form" class="row row-cols-1 row-cols-md-5 g-3">
         <div class="position-relative">
             <i class="bi bi-search position-absolute top-50 start-0 translate-middle-y ms-3 text-muted"></i>
-            <input name="search" value="<?= htmlspecialchars($_GET['search'] ?? '') ?>"
+            <input name="search" id="orderSearch" value="<?= htmlspecialchars($_GET['search'] ?? '') ?>"
                    class="w-100 ps-5 pe-3 py-2 bg-body border border-secondary-subtle rounded-3 small"
-                   placeholder="Mã, tên, SĐT..." type="text"/>
+                   placeholder="Mã, tên, SĐT..." type="text" autocomplete="off"/>
+            <ul id="orderSuggestions" class="list-group position-absolute w-100 shadow d-none mt-1" style="top: 100%; left: 0; z-index: 1050; max-height: 250px; overflow-y: auto;">
+            </ul>
         </div>
         <input type="date" name="date" value="<?= $_GET['date'] ?? '' ?>"
                class="px-3 py-2 border border-secondary-subtle rounded-3 small">
@@ -504,7 +506,82 @@ document.addEventListener('DOMContentLoaded', () => {
         event.preventDefault();
         loadOrdersUrl(pageLink.href, {push: true, highlight: true});
     });
+
+    bindOrderSearchSuggestions();
 });
+
+function bindOrderSearchSuggestions() {
+    const input = document.getElementById('orderSearch');
+    const suggestionsBox = document.getElementById('orderSuggestions');
+    if (!input || !suggestionsBox) return;
+
+    function normalize(str) {
+        return str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    }
+
+    input.addEventListener('input', function () {
+        const q = normalize(this.value.trim());
+        let suggestions = new Set();
+        
+        const rows = document.querySelectorAll('#orders-table tbody tr');
+
+        if (q) {
+            rows.forEach(row => {
+                const codeEl = row.querySelector('td:nth-child(1) p.fw-bold');
+                if (codeEl) {
+                    const code = codeEl.textContent.trim().replace('#', '');
+                    if (normalize(code).includes(q)) suggestions.add(code);
+                }
+                
+                const nameEl = row.querySelector('td:nth-child(2) p.fw-bold');
+                if (nameEl) {
+                    let nameClone = nameEl.cloneNode(true);
+                    const span = nameClone.querySelector('span');
+                    if (span) span.remove();
+                    const name = nameClone.textContent.trim();
+                    if (normalize(name).includes(q)) suggestions.add(name);
+                }
+                
+                const phoneEl = row.querySelector('td:nth-child(2) p.text-muted');
+                if (phoneEl) {
+                    const phone = phoneEl.textContent.trim();
+                    if (normalize(phone).includes(q)) suggestions.add(phone);
+                }
+            });
+        }
+
+        suggestionsBox.innerHTML = '';
+        if (q && suggestions.size > 0) {
+            suggestionsBox.classList.remove('d-none');
+            suggestions.forEach(suggestion => {
+                const li = document.createElement('li');
+                li.className = 'list-group-item list-group-item-action cursor-pointer small py-2';
+                li.textContent = suggestion;
+                li.style.cursor = 'pointer';
+                li.addEventListener('mousedown', function(e) {
+                    e.preventDefault();
+                    input.value = suggestion;
+                    suggestionsBox.classList.add('d-none');
+                    const form = input.closest('form');
+                    if(form) form.dispatchEvent(new Event('submit'));
+                });
+                suggestionsBox.appendChild(li);
+            });
+        } else {
+            suggestionsBox.classList.add('d-none');
+        }
+    });
+
+    input.addEventListener('blur', function() {
+        suggestionsBox.classList.add('d-none');
+    });
+
+    input.addEventListener('focus', function() {
+        if (this.value.trim() && suggestionsBox.children.length > 0) {
+            suggestionsBox.classList.remove('d-none');
+        }
+    });
+}
 
 window.addEventListener('adminRealtimeChanged', () => {
     refreshOrdersNow({highlight: true});

@@ -249,9 +249,11 @@ ob_start();
     <div class="top-actions d-grid gap-3">
         <form method="GET" class="position-relative w-100 js-trip-nav-form">
             <i class="bi bi-search position-absolute top-50 start-0 translate-middle-y ms-3 text-muted"></i>
-            <input name="q" value="<?= htmlspecialchars($_GET['q'] ?? '') ?>"
+            <input name="q" id="tripSearch" value="<?= htmlspecialchars($_GET['q'] ?? '') ?>"
                    class="w-100 ps-5 pe-4 py-2 bg-body border border-secondary-subtle rounded-3"
-                   placeholder="Tìm kiếm chuyến..." type="text"/>
+                   placeholder="Tìm kiếm chuyến..." type="text" autocomplete="off"/>
+            <ul id="tripSuggestions" class="list-group position-absolute w-100 shadow d-none mt-1" style="top: 100%; left: 0; z-index: 1050; max-height: 250px; overflow-y: auto;">
+            </ul>
             <?php foreach ($_GET as $k => $v): if ($k !== 'q' && $v !== ''): ?>
                 <input type="hidden" name="<?= $k ?>" value="<?= htmlspecialchars($v) ?>">
             <?php endif; endforeach; ?>
@@ -615,12 +617,84 @@ $extra_js = <<<JS
     }
 
     bindTripsForms();
+    bindTripSearchSuggestions();
+    
     window.addEventListener('adminRealtimeChanged', event => {
         if (event.detail && event.detail.trips) {
             refreshTripsPage();
         }
     });
 })();
+
+function bindTripSearchSuggestions() {
+    const input = document.getElementById('tripSearch');
+    const suggestionsBox = document.getElementById('tripSuggestions');
+    if (!input || !suggestionsBox) return;
+
+    function normalize(str) {
+        return str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    }
+
+    input.addEventListener('input', function () {
+        const q = normalize(this.value.trim());
+        let suggestions = new Set();
+        
+        const rows = document.querySelectorAll('.trips-table tbody tr');
+
+        if (q) {
+            rows.forEach(row => {
+                const codeEl = row.querySelector('td:nth-child(1)');
+                if (codeEl) {
+                    const code = codeEl.textContent.trim().replace('#', '');
+                    if (normalize(code).includes(q)) suggestions.add(code);
+                }
+                
+                const fromEl = row.querySelector('td:nth-child(2) div.fw-bold');
+                if (fromEl) {
+                    const from = fromEl.textContent.trim();
+                    if (normalize(from).includes(q)) suggestions.add(from);
+                }
+                
+                const toEl = row.querySelector('td:nth-child(2) div.text-muted');
+                if (toEl) {
+                    const to = toEl.textContent.trim().replace('→', '').trim();
+                    if (normalize(to).includes(q)) suggestions.add(to);
+                }
+            });
+        }
+
+        suggestionsBox.innerHTML = '';
+        if (q && suggestions.size > 0) {
+            suggestionsBox.classList.remove('d-none');
+            suggestions.forEach(suggestion => {
+                const li = document.createElement('li');
+                li.className = 'list-group-item list-group-item-action cursor-pointer small py-2';
+                li.textContent = suggestion;
+                li.style.cursor = 'pointer';
+                li.addEventListener('mousedown', function(e) {
+                    e.preventDefault();
+                    input.value = suggestion;
+                    suggestionsBox.classList.add('d-none');
+                    const form = input.closest('form');
+                    if(form) form.dispatchEvent(new Event('submit'));
+                });
+                suggestionsBox.appendChild(li);
+            });
+        } else {
+            suggestionsBox.classList.add('d-none');
+        }
+    });
+
+    input.addEventListener('blur', function() {
+        suggestionsBox.classList.add('d-none');
+    });
+
+    input.addEventListener('focus', function() {
+        if (this.value.trim() && suggestionsBox.children.length > 0) {
+            suggestionsBox.classList.remove('d-none');
+        }
+    });
+}
 </script>
 JS;
 require '../layout.php';
