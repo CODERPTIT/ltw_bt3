@@ -1,0 +1,45 @@
+# .htaccess — Cấu hình bảo mật Apache
+
+# Chặn truy cập trực tiếp vào db.php
+<Files "db.php">
+    Order Allow,Deny
+    Deny from all
+</Files>
+
+# Chặn truy cập thư mục admin qua IP ngoài nếu cần (bỏ comment để bật)
+# <Directory "/var/www/html/admin">
+#     Order Allow,Deny
+#     Allow from 192.168.1.0/24
+#     Deny from all
+# </Directory>
+
+# Tắt directory listing
+Options -Indexes
+
+# Bật mod_rewrite (nếu cần)
+RewriteEngine On
+
+# Redirect www -> non-www (tuỳ chọn)
+# RewriteCond %{HTTP_HOST} ^www\.(.*)$ [NC]
+# RewriteRule ^(.*)$ https://%1/$1 [R=301,L]
+
+# Bảo vệ file .env / config
+<FilesMatch "\.(env|sql|md|json|log)$">
+    Order Allow,Deny
+    Deny from all
+</FilesMatch>
+
+# Security Headers
+<IfModule mod_headers.c>
+    Header set X-Content-Type-Options "nosniff"
+    Header set X-Frame-Options "SAMEORIGIN"
+    Header set X-XSS-Protection "1; mode=block"
+    Header set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
+# PHP settings
+<IfModule mod_php.c>
+    php_flag display_errors Off
+    php_value session.cookie_httponly 1
+    php_value session.use_strict_mode 1
+</IfModule>

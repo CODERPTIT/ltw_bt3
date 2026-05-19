@@ -1,0 +1,166 @@
+:root {
+    --app-primary: #2563eb;
+    --app-primary-hover: #1d4ed8;
+    --app-bg: #f8fafc;
+    --app-surface: #ffffff;
+    --app-text: #0f172a;
+    --app-text-muted: #64748b;
+    --app-border: #e2e8f0;
+    --app-success: #16a34a;
+    --app-warning: #f59e0b;
+    --app-danger: #dc2626;
+    --app-info: #2563eb;
+    --app-radius: .75rem;
+    --app-shadow: 0 8px 24px rgba(15, 23, 42, .06);
+}
+
+body {
+    background: var(--app-bg);
+    color: var(--app-text);
+}
+
+.text-primary { color: var(--app-primary) !important; }
+.text-secondary,
+.text-muted { color: var(--app-text-muted) !important; }
+.text-success { color: var(--app-success) !important; }
+.text-warning { color: var(--app-warning) !important; }
+.text-danger { color: var(--app-danger) !important; }
+.text-info { color: var(--app-info) !important; }
+
+.bg-primary { background-color: var(--app-primary) !important; }
+.bg-success { background-color: var(--app-success) !important; }
+.bg-warning { background-color: var(--app-warning) !important; }
+.bg-danger { background-color: var(--app-danger) !important; }
+.bg-info { background-color: var(--app-info) !important; }
+
+.bg-body,
+.bg-white,
+.card,
+.modal-content {
+    background-color: var(--app-surface) !important;
+}
+
+.bg-body-tertiary,
+.bg-light {
+    background-color: #f1f5f9 !important;
+}
+
+.bg-primary-subtle,
+.bg-info-subtle,
+.bg-success-subtle,
+.bg-warning-subtle,
+.bg-danger-subtle {
+    background-color: #f1f5f9 !important;
+}
+
+.border,
+.border-top,
+.border-bottom,
+.border-start,
+.border-end,
+.border-secondary-subtle,
+.border-primary-subtle,
+.border-success-subtle,
+.border-warning-subtle,
+.border-danger-subtle,
+.border-info-subtle {
+    border-color: var(--app-border) !important;
+}
+
+.btn-primary,
+.btn-primary-custom,
+a.bg-primary,
+button.bg-primary {
+    background-color: var(--app-primary) !important;
+    border-color: var(--app-primary) !important;
+    color: #fff !important;
+}
+
+.btn-primary:hover,
+.btn-primary:focus,
+.btn-primary-custom:hover,
+.btn-primary-custom:focus,
+a.bg-primary:hover,
+button.bg-primary:hover {
+    background-color: var(--app-primary-hover) !important;
+    border-color: var(--app-primary-hover) !important;
+    color: #fff !important;
+}
+
+.btn-warning,
+a.bg-warning,
+button.bg-warning {
+    background-color: var(--app-warning) !important;
+    border-color: var(--app-warning) !important;
+    color: #fff !important;
+}
+
+.btn-danger,
+a.bg-danger,
+button.bg-danger {
+    background-color: var(--app-danger) !important;
+    border-color: var(--app-danger) !important;
+    color: #fff !important;
+}
+
+.btn-success,
+a.bg-success,
+button.bg-success {
+    background-color: var(--app-success) !important;
+    border-color: var(--app-success) !important;
+    color: #fff !important;
+}
+
+.btn-outline-primary {
+    color: var(--app-primary) !important;
+    border-color: var(--app-primary) !important;
+}
+
+.btn-outline-primary:hover,
+.btn-outline-primary:focus {
+    background-color: var(--app-primary) !important;
+    color: #fff !important;
+}
+
+.btn,
+.form-control,
+.form-select,
+.rounded-3 {
+    border-radius: var(--app-radius) !important;
+}
+
+.card,
+.bg-body.border,
+.modal-content {
+    box-shadow: var(--app-shadow);
+}
+
+.form-control,
+.form-select,
+input,
+select,
+textarea {
+    border-color: var(--app-border) !important;
+    color: var(--app-text);
+}
+
+.form-control:focus,
+.form-select:focus,
+input:focus,
+select:focus,
+textarea:focus {
+    border-color: var(--app-primary) !important;
+    box-shadow: 0 0 0 .2rem rgba(37, 99, 235, .12) !important;
+}
+
+.badge.text-bg-danger {
+    background-color: var(--app-danger) !important;
+}
+
+a {
+    color: var(--app-primary);
+}
+
+a:hover {
+    color: var(--app-primary-hover);
+}

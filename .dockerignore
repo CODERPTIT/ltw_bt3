@@ -1,0 +1,33 @@
+# .dockerignore — Không copy các file này vào Docker image
+
+# Git
+.git
+.gitignore
+
+# Docker files chính (đã được mount qua volumes)
+docker-compose.yml
+docker-compose.override.yml
+
+# Node / Package managers (nếu có)
+node_modules
+npm-debug.log
+
+# IDE
+.vscode
+.idea
+*.swp
+*.swo
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Env files chứa secret (nếu dùng)
+.env.local
+.env.production
+
+# Docs không cần trong container
+*.md
