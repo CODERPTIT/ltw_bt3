@@ -3,14 +3,11 @@
 if (session_status() === PHP_SESSION_NONE) session_start();
 
 $user_name = $_SESSION['full_name'] ?? $_SESSION['username'] ?? 'Admin';
-$user_role = $_SESSION['user_role'] ?? 'staff';
-$user_init = strtoupper(substr($user_name, 0, 1));
+$user_role = $_SESSION['user_role'] ?? 'admin';
+$user_init = mb_strtoupper(mb_substr($user_name, 0, 1, 'UTF-8'));
 $pending_c = $pending_count ?? 0;
 
-function sidebarItem(string $href, string $icon, string $label, string $section, int $badge = 0, bool $adminOnly = false): string {
-    global $user_role;
-    if ($adminOnly && $user_role !== 'admin') return '';
-
+function sidebarItem(string $href, string $icon, string $label, string $section, int $badge = 0): string {
     $isActive = str_contains($_SERVER['REQUEST_URI'], "/admin/{$section}");
     $activeClass = $isActive ? 'active' : '';
     $badgeHtml = $badge > 0 ? "<span class=\"badge text-bg-danger ms-auto\" data-admin-pending-badge>{$badge}</span>" : '';
@@ -286,15 +283,6 @@ function sidebarItem(string $href, string $icon, string $label, string $section,
             .admin-main { margin-left: 0; padding: 1rem; }
         }
     </style>
-    <script>
-        (function() {
-            const saved = localStorage.getItem('admin_theme');
-            if (saved === 'dark') {
-                document.documentElement.setAttribute('data-bs-theme', 'dark');
-                document.documentElement.classList.add('dark');
-            }
-        })();
-    </script>
 </head>
 <body>
 <aside class="admin-sidebar d-flex flex-column py-4">
@@ -336,28 +324,7 @@ function sidebarItem(string $href, string $icon, string $label, string $section,
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script>
-function applyThemeUI(isDark) {
-    const icon = document.getElementById('theme-icon');
-    const label = document.getElementById('theme-label');
-    if (!icon || !label) return;
-    icon.className = isDark ? 'bi bi-moon-stars me-2' : 'bi bi-sun me-2';
-    label.textContent = isDark ? 'Chế độ tối' : 'Chế độ sáng';
-}
 
-function toggleTheme() {
-    const html = document.documentElement;
-    const isDark = html.getAttribute('data-bs-theme') === 'dark';
-    const nextTheme = isDark ? 'light' : 'dark';
-    html.setAttribute('data-bs-theme', nextTheme);
-    html.classList.toggle('dark', nextTheme === 'dark');
-    localStorage.setItem('admin_theme', nextTheme);
-    applyThemeUI(nextTheme === 'dark');
-    window.dispatchEvent(new CustomEvent('themeChanged', { detail: { isDark: nextTheme === 'dark' } }));
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-    applyThemeUI(document.documentElement.getAttribute('data-bs-theme') === 'dark');
-});
 
 (function () {
     let lastRealtimeSignature = '';

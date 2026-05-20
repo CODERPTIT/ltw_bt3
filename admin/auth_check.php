@@ -7,37 +7,14 @@ if (!isset($_SESSION['user_id'])) {
     exit;
 }
 
-// Kiểm tra quyền theo từng trang
-$required_role = $required_role ?? 'staff'; // Mặc định cần ít nhất role staff
-
-$role_hierarchy = ['driver' => 1, 'staff' => 2, 'admin' => 3];
-$user_level     = $role_hierarchy[$_SESSION['user_role']] ?? 0;
-$required_level = $role_hierarchy[$required_role] ?? 99;
-
-// Force update name for existing sessions without requiring re-login
-if ($_SESSION['user_role'] === 'admin') {
-    $_SESSION['full_name'] = 'Nguyễn Văn Hiếu';
-}
-
-if ($user_level < $required_level) {
+// Chỉ cho phép role admin truy cập
+if (($_SESSION['user_role'] ?? '') !== 'admin') {
     header('Location: /admin/access_denied.php');
     exit;
 }
 
-// Helper functions
-function active(string $section): string {
-    $uri = $_SERVER['REQUEST_URI'];
-    return str_contains($uri, "/admin/{$section}") ? 'active' : '';
-}
-
-function roleBadge(string $role): string {
-    return match($role) {
-        'admin'  => 'danger',
-        'staff'  => 'primary',
-        'driver' => 'success',
-        default  => 'secondary',
-    };
-}
+// Force update name for existing sessions without requiring re-login
+$_SESSION['full_name'] = 'Nguyễn Văn Hiếu';
 
 function flashMessage(): string {
     if (!isset($_SESSION['flash'])) return '';

@@ -17,7 +17,6 @@ $rev_growth = $revenue_yesterday > 0 ? round(($revenue_today - $revenue_yesterda
 $ord_growth = $orders_yesterday > 0 ? round(($orders_today - $orders_yesterday) / $orders_yesterday * 100) : ($orders_today > 0 ? 100 : 0);
 
 $pending_count = (int)$pdo->query("SELECT COUNT(*) FROM `Order` WHERE status='pending'")->fetchColumn();
-$approved_count= (int)$pdo->query("SELECT COUNT(*) FROM `Order` WHERE status='approved'")->fetchColumn();
 
 // Today's occupancy
 $occ = $pdo->query("
@@ -36,10 +35,7 @@ $occ = $pdo->query("
 $total_seats_today = (int)$occ['total_seats'];
 $total_booked_today = (int)$occ['total_booked'];
 $occ_rate_today = $total_seats_today > 0 ? round($total_booked_today / $total_seats_today * 100) : 0;
-$trips_today = (int)$pdo->query("SELECT COUNT(*) FROM Trip WHERE DATE(depart_time)='{$today}' AND status != 'cancelled' AND is_template = 0")->fetchColumn();
-
 $total_customers = (int)$pdo->query("SELECT COUNT(*) FROM Customer")->fetchColumn();
-$revenue_month = (float)$pdo->query("SELECT COALESCE(SUM(total),0) FROM `Order` WHERE status='confirmed' AND DATE_FORMAT(paid_at,'%Y-%m')=DATE_FORMAT(NOW(),'%Y-%m')")->fetchColumn();
 
 $month_filter = $_GET['month'] ?? date('Y-m'); // e.g., '2026-05'
 if (!preg_match('/^\d{4}-\d{2}$/', $month_filter)) {
@@ -68,9 +64,7 @@ $rev_query = $pdo->query("
 $ord_query = $pdo->query("
     SELECT DATE(booking_date) AS d,
         SUM(status='confirmed') AS confirmed,
-        SUM(status='approved')  AS approved,
-        SUM(status='pending')   AS pending,
-        SUM(status='cancelled') AS cancelled
+        SUM(status='pending')   AS pending
     FROM `Order` WHERE booking_date >= '{$start_date} 00:00:00' AND booking_date <= '{$end_date} 23:59:59'
     GROUP BY DATE(booking_date)
 ")->fetchAll(PDO::FETCH_UNIQUE);
@@ -92,27 +86,10 @@ $status_counts = $pdo->query("
     GROUP BY status
 ")->fetchAll(PDO::FETCH_KEY_PAIR);
 
-// Top routes
-$top_routes = $pdo->query("
-    SELECT l1.station AS from_loc, l2.station AS to_loc,
-        COUNT(o.order_id) AS total_orders,
-        SUM(o.total) AS total_revenue
-    FROM `Order` o
-    JOIN Trip t ON o.trip_id = t.trip_id
-    JOIN Location l1 ON t.depart_addr = l1.loca_id
-    JOIN Location l2 ON t.arrive_addr = l2.loca_id
-    WHERE o.status = 'confirmed'
-      AND o.paid_at >= '{$start_date} 00:00:00'
-      AND o.paid_at <= '{$end_date} 23:59:59'
-      AND t.is_template = 0
-    GROUP BY t.depart_addr, t.arrive_addr
-    ORDER BY total_revenue DESC, total_orders DESC, from_loc ASC, to_loc ASC LIMIT 5
-")->fetchAll();
 
 // Pending orders
 $pending_orders = $pdo->query("
-    SELECT o.order_id AS id, o.ticket_code, c.name AS customer_name, o.total AS total_amount,
-           o.booking_date AS created_at,
+    SELECT o.order_id AS id, c.name AS customer_name, o.total AS total_amount,
            l1.station AS from_loc, l2.station AS to_loc
     FROM `Order` o
     JOIN Customer c ON o.cus_id = c.cus_id
@@ -125,9 +102,8 @@ $pending_orders = $pdo->query("
 
 // Recent orders
 $recent_orders = $pdo->query("
-    SELECT o.order_id AS id, o.ticket_code, c.name AS customer_name, o.total AS total_amount,
-           o.status, o.booking_date AS created_at,
-           l1.station AS from_loc, l2.station AS to_loc
+    SELECT o.order_id AS id, c.name AS customer_name, o.total AS total_amount,
+           o.status, l1.station AS from_loc, l2.station AS to_loc
     FROM `Order` o
     JOIN Customer c ON o.cus_id = c.cus_id
     JOIN Trip t ON o.trip_id = t.trip_id
@@ -681,7 +657,7 @@ function initCharts() {
                 backgroundColor: ['#001e40', '#fb7800', '#8b949e'],
                 borderColor: c.donutBorder,
                 borderWidth: 3,
-                hoverOffset: 8,
+                hoverOffset: 8
             }]
         },
         options: {
@@ -750,7 +726,7 @@ function initCharts() {
             },
             scales: {
                 x: {
-                    stacked: false,
+                    stacked: true,
                     grid: { display: false },
                     border: { display: false },
                     ticks: {
