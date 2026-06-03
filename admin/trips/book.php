@@ -1,4 +1,13 @@
 <?php
+/**
+ * admin/trips/book.php
+ * 
+ * TỔNG QUAN FILE (FILE OVERVIEW):
+ * - Trang Đặt vé hộ dành cho Admin hoặc Nhân viên tổng đài.
+ * - Hiển thị sơ đồ ghế động (Dynamic Seat Map) dựa trên số lượng ghế và loại xe (1 tầng/2 tầng).
+ * - Sử dụng Database Transaction (Lệnh `SELECT ... FOR UPDATE`) để đảm bảo không bị xung đột (Race Condition) khi 2 nhân viên cùng đặt 1 ghế.
+ * - Kết hợp Javascript Polling gửi request ngầm đến `seat_status.php` mỗi 3 giây để cập nhật trạng thái ghế theo thời gian thực.
+ */
 // admin/trips/book.php
 require '../../db.php';
 $required_role = 'admin';
@@ -27,62 +36,83 @@ if (!$trip) {
     exit;
 }
 
-// Handle Form Submission
+// --- Xử lý khi Form Đặt vé hộ được submit (POST) ---
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    // Giải mã mảng ghế chọn từ chuỗi JSON ẩn trong form (VD: ["A01", "B02"])
     $selected_seats = json_decode($_POST['selected_seats'] ?? '[]', true);
     if (!is_array($selected_seats)) $selected_seats = [];
+    
+    // Loại bỏ khoảng trắng thừa và lọc các giá trị ghế trùng lặp
     $selected_seats = array_values(array_unique(array_map('trim', $selected_seats)));
+    
+    // Lấy thông tin khách hàng từ Form
     $cus_name  = trim($_POST['customer_name'] ?? '');
     $cus_phone = trim($_POST['customer_phone'] ?? '');
-    $status    = $_POST['status'] ?? 'approved'; // Default: Chờ thu tiền
+    
+    // Lấy trạng thái thanh toán từ Admin chọn (Mặc định là 'approved' - Chờ thu tiền)
+    $status    = $_POST['status'] ?? 'approved'; 
     
     try {
+        // 1. KIỂM TRA DỮ LIỆU ĐẦU VÀO (VALIDATION)
         if (empty($selected_seats) || !$cus_name || !$cus_phone) {
             throw new Exception("Vui lòng nhập đủ thông tin và chọn ít nhất 1 ghế.");
         }
         
+        // Giới hạn số lượng đặt (chống spam/đặt lố)
         if (count($selected_seats) > 5) {
-            throw new Exception("Chi duoc chon toi da 5 ghe moi lan dat.");
+            throw new Exception("Chỉ được chọn tối đa 5 ghế mỗi lần đặt.");
         }
+        
+        // Kiểm tra định dạng mã ghế (Ví dụ: A01, B12, C09)
         foreach ($selected_seats as $seat_code) {
             if (!preg_match('/^[A-Z][0-9]{2}$/', $seat_code)) {
-                throw new Exception("Ma ghe khong hop le.");
+                throw new Exception("Mã ghế không hợp lệ.");
             }
         }
 
+        // BẮT ĐẦU GIAO DỊCH (DATABASE TRANSACTION)
+        // Rất quan trọng để đảm bảo tính toàn vẹn dữ liệu: Nếu một bước thất bại, toàn bộ bị hủy (Rollback)
         $pdo->beginTransaction();
         
-        // Find or create customer
+        // 2. TÌM HOẶC TẠO MỚI KHÁCH HÀNG (Dựa vào Số Điện Thoại)
         $cStmt = $pdo->prepare("SELECT cus_id FROM Customer WHERE phoneNum = ?");
         $cStmt->execute([$cus_phone]);
         $cus_id = $cStmt->fetchColumn();
         
         if (!$cus_id) {
+            // Nếu khách hàng mới, chèn vào bảng Customer và lấy lại ID vừa tạo
             $pdo->prepare("INSERT INTO Customer (name, phoneNum) VALUES (?, ?)")->execute([$cus_name, $cus_phone]);
             $cus_id = $pdo->lastInsertId();
         } else {
-            // Update name just in case
+            // Nếu khách hàng cũ, cập nhật lại tên đề phòng họ thay đổi tên
             $pdo->prepare("UPDATE Customer SET name = ? WHERE cus_id = ?")->execute([$cus_name, $cus_id]);
         }
         
-        // Double check seats availability
+        // 3. KIỂM TRA TÌNH TRẠNG CHỖ NGỒI (CONCURRENCY CHECK / CHỐNG XUNG ĐỘT)
+        // Tạo các dấu hỏi (?) tương ứng số lượng ghế để dùng cho toán tử IN (...)
         $placeholders = implode(',', array_fill(0, count($selected_seats), '?'));
         $checkParams = array_merge([$trip_id], $selected_seats);
+        
+        // Câu lệnh "SELECT ... FOR UPDATE" cực kỳ quan trọng!
+        // Nó sẽ "Khóa" (Lock) các dòng ghế này lại cho đến khi Transaction kết thúc, 
+        // ngăn chặn việc 2 nhân viên đặt cùng lúc 1 ghế gây ra quá số lượng (Overbooking).
         $checkStmt = $pdo->prepare("
             SELECT seat_code FROM Seat s
             WHERE s.trip_id = ? AND s.is_active = 1 AND s.seat_code IN ($placeholders)
             FOR UPDATE
         ");
         $checkStmt->execute($checkParams);
-        $taken = $checkStmt->fetchAll(PDO::FETCH_COLUMN);
+        $taken = $checkStmt->fetchAll(PDO::FETCH_COLUMN); // Lấy danh sách các ghế ĐÃ BỊ ĐẶT
         
+        // Nếu mảng $taken có dữ liệu, nghĩa là có ít nhất 1 ghế trong danh sách chọn đã bị người khác mua mất
         if (!empty($taken)) {
             throw new Exception("Ghế " . implode(', ', $taken) . " đã bị người khác đặt mất. Vui lòng chọn ghế khác.");
         }
         
-        // Create Order
+        // 4. TẠO ĐƠN HÀNG MỚI (ORDER)
+        // Sinh ngẫu nhiên mã vé bắt đầu bằng chữ B (VD: B9FA21)
         $ticket_code = 'B' . strtoupper(substr(md5(uniqid()), 0, 6));
-        $total_amount = count($selected_seats) * $trip['price'];
+        $total_amount = count($selected_seats) * $trip['price']; // Tính tổng tiền
         
         $orderStmt = $pdo->prepare("
             INSERT INTO `Order` (cus_id, trip_id, ticket_code, total, status, payment_method, pickup_type)
@@ -91,26 +121,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $orderStmt->execute([$cus_id, $trip_id, $ticket_code, $total_amount, $status]);
         $order_id = $pdo->lastInsertId();
         
-        // If status is confirmed, update paid_at
+        // Nếu Admin chọn trạng thái "Đã thu tiền" (confirmed) thì cập nhật luôn thời gian thanh toán
         if ($status === 'confirmed') {
             $pdo->prepare("UPDATE `Order` SET paid_at = NOW() WHERE order_id = ?")->execute([$order_id]);
         }
         
-        // Insert Seats
+        // 5. GIỮ CHỖ (LƯU VÀO BẢNG SEAT)
         $seatStmt = $pdo->prepare("INSERT INTO Seat (order_id, trip_id, seat_code, is_active) VALUES (?, ?, ?, 1)");
         foreach ($selected_seats as $pos) {
             $seatStmt->execute([$order_id, $trip_id, $pos]);
         }
         
+        // HOÀN TẤT GIAO DỊCH (COMMIT) - Lưu vĩnh viễn dữ liệu vào CSDL
         $pdo->commit();
+        
         $_SESSION['flash'] = ['type'=>'success', 'msg'=>"Đặt vé hộ thành công! Mã vé: $ticket_code"];
+        // Chuyển hướng sang trang chi tiết đơn hàng vừa tạo để in vé
         header("Location: /admin/orders/detail.php?id=$order_id");
         exit;
         
     } catch (Exception $e) {
+        // HỦY BỎ GIAO DỊCH (ROLLBACK) nếu có bất kỳ lỗi nào xảy ra ở các bước trên
         if ($pdo->inTransaction()) $pdo->rollBack();
+        
+        // Mã lỗi 23000 thường là do vi phạm khóa Unique (2 người cố gắng lưu cùng 1 mã ghế)
         $error = ($e instanceof PDOException && $e->getCode() === '23000')
-            ? 'Mot so ghe vua duoc nguoi khac dat. Vui long chon lai.'
+            ? 'Một số ghế vừa được người khác đặt. Vui lòng chọn lại.'
             : $e->getMessage();
     }
 }

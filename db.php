@@ -1,6 +1,30 @@
 <?php
 // db.php — Kết nối PDO
 // Ưu tiên biến môi trường Docker, fallback về XAMPP local
+function load_local_env(string $path): void
+{
+    if (!is_file($path) || !is_readable($path)) {
+        return;
+    }
+
+    foreach (file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
+        $line = trim($line);
+        if ($line === '' || str_starts_with($line, '#') || !str_contains($line, '=')) {
+            continue;
+        }
+
+        [$key, $value] = array_map('trim', explode('=', $line, 2));
+        $value = trim($value, "\"'");
+
+        if ($key !== '' && getenv($key) === false) {
+            $_ENV[$key] = $value;
+            putenv("$key=$value");
+        }
+    }
+}
+
+load_local_env(__DIR__ . '/.env');
+
 define('DB_HOST',    $_ENV['DB_HOST'] ?? getenv('DB_HOST') ?: 'localhost');
 define('DB_PORT',    $_ENV['DB_PORT'] ?? getenv('DB_PORT') ?: '3306');
 define('DB_NAME',    $_ENV['DB_NAME'] ?? getenv('DB_NAME') ?: 'busticket');

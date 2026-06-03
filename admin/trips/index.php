@@ -1,4 +1,14 @@
 <?php
+/**
+ * admin/trips/index.php
+ * 
+ * TỔNG QUAN FILE (FILE OVERVIEW):
+ * - Đây là trang Quản lý Danh sách Chuyến xe (Trips Management).
+ * - Tự động cập nhật trạng thái chuyến (ví dụ: đến giờ chạy thì chuyển thành 'ongoing', đến nơi thì 'completed').
+ * - Cho phép lọc chuyến theo điểm đi, điểm đến, ngày khởi hành và trạng thái.
+ * - Chứa các hành động (Actions): Đặt vé hộ (book.php), Xem danh sách khách (passengers.php), Sửa chuyến (edit.php) và Huỷ chuyến.
+ * - Hỗ trợ thao tác AJAX để cập nhật trực tiếp trạng thái của chuyến xe ngay trên lưới dữ liệu (Grid).
+ */
 // admin/trips/index.php
 require '../../db.php';
 require '../auth_check.php';
@@ -94,17 +104,24 @@ if (!empty($_GET['status']) && in_array($_GET['status'], $allowed_statuses)) {
     $params['status'] = $_GET['status'];
 }
 
-// ── Pagination ───────────────────────────────────────────────────────
+// ── Phân trang (Pagination) ────────────────────────────────────────────────
+// Tính toán trang hiện tại (lấy từ tham số ?page= trên URL, nếu không có mặc định là 1)
 $page = max(1, (int)($_GET['page'] ?? 1));
+// Số lượng chuyến xe tối đa hiển thị trên mỗi trang
 $limit = 20;
+// Tính vị trí bản ghi bắt đầu lấy (OFFSET) dựa trên số trang
 $offset = ($page - 1) * $limit;
 
+// Xây dựng câu truy vấn SQL để đếm TỔNG SỐ bản ghi thỏa mãn điều kiện lọc
 $count_sql = "SELECT COUNT(*) FROM Trip t JOIN Location l1 ON t.depart_addr = l1.loca_id JOIN Location l2 ON t.arrive_addr = l2.loca_id WHERE " . implode(' AND ', $where);
 $stmt = $pdo->prepare($count_sql);
 $stmt->execute($params);
-$total_records = $stmt->fetchColumn();
+// fetchColumn() lấy ra con số tổng cộng trực tiếp từ cột đầu tiên của kết quả
+$total_records = $stmt->fetchColumn(); 
+// Tính tổng số trang (làm tròn lên = ceil)
 $total_pages = max(1, ceil($total_records / $limit));
 
+// Xây dựng câu SQL chính để lấy danh sách chi tiết chuyến xe hiển thị trên bảng
 $sql = "
     SELECT t.trip_id AS id,
            t.depart_time AS departure_time,
@@ -114,17 +131,27 @@ $sql = "
            t.total_seat AS total_seats,
            l1.station AS from_loc,
            l2.station AS to_loc,
+           
+           -- Truy vấn lồng (Subquery): Đếm số ghế ĐÃ ĐƯỢC ĐẶT của chuyến này
+           -- Chỉ đếm những ghế thuộc đơn hàng có trạng thái approved (chờ thu tiền) hoặc confirmed (đã thu)
            (SELECT COUNT(*)
             FROM Seat s
             JOIN `Order` o ON s.order_id = o.order_id
             WHERE o.trip_id = t.trip_id
               AND o.status IN ('approved','confirmed')) AS booked_seats,
+              
            t.status AS trip_status
     FROM Trip t
     JOIN Location l1 ON t.depart_addr = l1.loca_id
     JOIN Location l2 ON t.arrive_addr = l2.loca_id
+    
+    -- Gắn mảng điều kiện lọc (nếu có) bằng chữ AND
     WHERE " . implode(' AND ', $where) . "
+    
+    -- Sắp xếp giảm dần theo thời gian khởi hành (chuyến mới nhất lên đầu)
     ORDER BY t.depart_time DESC
+    
+    -- Giới hạn số lượng bản ghi trả về cho phân trang
     LIMIT " . (int)$limit . " OFFSET " . (int)$offset . "
 ";
 
@@ -532,7 +559,11 @@ ob_start();
 $content = ob_get_clean();
 $extra_js = <<<JS
 <script>
+// ==========================================
+// 1. MODULE XỬ LÝ SỰ KIỆN & AJAX LÀM MỚI BẢNG CHUYẾN ĐI
+// ==========================================
 (function () {
+    // Hiển thị thông báo Toast góc trên cùng bên phải
     function showTripsToast(message, success = true) {
         const old = document.querySelector('.trips-toast');
         if (old) old.remove();
@@ -541,17 +572,19 @@ $extra_js = <<<JS
         toast.innerHTML = '<i class="bi ' + (success ? 'bi-check-circle' : 'bi-exclamation-triangle') + '"></i><span class="fw-medium"></span>';
         toast.querySelector('span').textContent = message;
         document.body.appendChild(toast);
-        setTimeout(() => toast.remove(), 2600);
+        setTimeout(() => toast.remove(), 2600); // Ẩn sau 2.6s
     }
 
+    // Load lại nguyên trang bảng điều khiển hiện tại (Giữ nguyên query filter nếu có)
     function refreshTripsPage() {
         return loadTripsUrl(window.location.href, {push: false});
     }
 
+    // Hàm gọi Ajax tải lại một URL cụ thể
     function loadTripsUrl(url, {push = true} = {}) {
         return fetch(url, {
             headers: {
-                'X-Requested-With': 'XMLHttpRequest',
+                'X-Requested-With': 'XMLHttpRequest', // Báo cho PHP đây là Ajax
                 'Cache-Control': 'no-cache'
             }
         })
@@ -561,14 +594,16 @@ $extra_js = <<<JS
             const current = document.querySelector('.trips-page');
             const next = doc.querySelector('.trips-page');
             if (current && next) {
-                current.replaceWith(next);
-                bindTripsForms();
-                if (push) history.pushState({}, '', url);
+                current.replaceWith(next); // Thay thế giao diện bằng thẻ mới
+                bindTripsForms(); // Gắn lại các sự kiện click, submit
+                if (push) history.pushState({}, '', url); // Cập nhật thanh địa chỉ URL
             }
         });
     }
 
+    // Xử lý Gửi Form Cập nhật Trạng thái hoặc Hủy chuyến
     function submitTripForm(form) {
+        // Tạm vô hiệu hoá Dropdown/Nút bấm để tránh bấm 2 lần
         const control = form.querySelector('select, button[type="submit"]');
         if (control) control.disabled = true;
 
@@ -580,11 +615,11 @@ $extra_js = <<<JS
         .then(response => response.json())
         .then(data => {
             if (!data.success) {
-                showTripsToast(data.msg || 'Có lỗi xảy ra.', false);
+                showTripsToast(data.msg || 'Có lỗi xảy ra.', false); // Báo lỗi
                 return;
             }
-            showTripsToast(data.msg || 'Đã cập nhật.');
-            return refreshTripsPage();
+            showTripsToast(data.msg || 'Đã cập nhật.'); // Báo thành công
+            return refreshTripsPage(); // Load lại trang
         })
         .catch(() => showTripsToast('Lỗi kết nối máy chủ.', false))
         .finally(() => {
@@ -592,14 +627,17 @@ $extra_js = <<<JS
         });
     }
 
+    // Gắn sự kiện (Event Listener) cho tất cả các nút tương tác
     function bindTripsForms() {
+        // Form đổi trạng thái (select) & Hủy (button)
         document.querySelectorAll('.js-trip-form').forEach(form => {
             form.addEventListener('submit', event => {
-                event.preventDefault();
+                event.preventDefault(); // Chặn reload
                 submitTripForm(form);
             });
         });
 
+        // Form Lọc (Filter)
         document.querySelectorAll('.js-trip-nav-form').forEach(form => {
             form.addEventListener('submit', event => {
                 event.preventDefault();
@@ -608,6 +646,7 @@ $extra_js = <<<JS
             });
         });
 
+        // Nút bấm Chuyển trang (Phân trang)
         document.querySelectorAll('.trips-page .pagination-btn').forEach(link => {
             link.addEventListener('click', event => {
                 event.preventDefault();
@@ -616,9 +655,12 @@ $extra_js = <<<JS
         });
     }
 
+    // --- Khởi tạo ---
     bindTripsForms();
-    bindTripSearchSuggestions();
+    bindTripSearchSuggestions(); // Nối với hàm bên dưới
     
+    // Lắng nghe sự kiện Polling từ `layout.php` ném ra
+    // Nếu biến `signature` của Trip có thay đổi, ta sẽ gọi refresh bảng
     window.addEventListener('adminRealtimeChanged', event => {
         if (event.detail && event.detail.trips) {
             refreshTripsPage();
@@ -626,11 +668,15 @@ $extra_js = <<<JS
     });
 })();
 
+// ==========================================
+// 2. MODULE TÌM KIẾM GỢI Ý CHUYẾN ĐI (AUTOCOMPLETE)
+// ==========================================
 function bindTripSearchSuggestions() {
     const input = document.getElementById('tripSearch');
     const suggestionsBox = document.getElementById('tripSuggestions');
     if (!input || !suggestionsBox) return;
 
+    // Hàm xóa dấu Tiếng Việt
     function normalize(str) {
         return str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     }
@@ -639,22 +685,26 @@ function bindTripSearchSuggestions() {
         const q = normalize(this.value.trim());
         let suggestions = new Set();
         
+        // Quét dữ liệu trực tiếp từ các cột trong bảng đang hiển thị
         const rows = document.querySelectorAll('.trips-table tbody tr');
 
         if (q) {
             rows.forEach(row => {
+                // 1. Quét tìm mã vé (trip id)
                 const codeEl = row.querySelector('td:nth-child(1)');
                 if (codeEl) {
                     const code = codeEl.textContent.trim().replace('#', '');
                     if (normalize(code).includes(q)) suggestions.add(code);
                 }
                 
+                // 2. Quét tìm bến xuất phát
                 const fromEl = row.querySelector('td:nth-child(2) div.fw-bold');
                 if (fromEl) {
                     const from = fromEl.textContent.trim();
                     if (normalize(from).includes(q)) suggestions.add(from);
                 }
                 
+                // 3. Quét tìm bến đích
                 const toEl = row.querySelector('td:nth-child(2) div.text-muted');
                 if (toEl) {
                     const to = toEl.textContent.trim().replace('→', '').trim();
@@ -666,17 +716,21 @@ function bindTripSearchSuggestions() {
         suggestionsBox.innerHTML = '';
         if (q && suggestions.size > 0) {
             suggestionsBox.classList.remove('d-none');
+            // Gắn danh sách kết quả (tối đa bằng số suggestion tìm được)
             suggestions.forEach(suggestion => {
                 const li = document.createElement('li');
                 li.className = 'list-group-item list-group-item-action cursor-pointer small py-2';
                 li.textContent = suggestion;
                 li.style.cursor = 'pointer';
+                
+                // Sự kiện: Khách chọn một từ khoá trong Hộp gợi ý
                 li.addEventListener('mousedown', function(e) {
-                    e.preventDefault();
-                    input.value = suggestion;
-                    suggestionsBox.classList.add('d-none');
+                    e.preventDefault(); // Giữ nguyên trỏ chuột
+                    input.value = suggestion; // Bỏ chữ vào input
+                    suggestionsBox.classList.add('d-none'); // Ẩn hộp
+                    
                     const form = input.closest('form');
-                    if(form) form.dispatchEvent(new Event('submit'));
+                    if(form) form.dispatchEvent(new Event('submit')); // Chủ động submit form ngay lập tức
                 });
                 suggestionsBox.appendChild(li);
             });
@@ -685,10 +739,12 @@ function bindTripSearchSuggestions() {
         }
     });
 
+    // Ẩn hộp khi nhấn chuột ra ngoài
     input.addEventListener('blur', function() {
         suggestionsBox.classList.add('d-none');
     });
 
+    // Hiện hộp khi ấn vào thanh tìm kiếm
     input.addEventListener('focus', function() {
         if (this.value.trim() && suggestionsBox.children.length > 0) {
             suggestionsBox.classList.remove('d-none');

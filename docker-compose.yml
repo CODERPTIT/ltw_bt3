@@ -1,10 +1,9 @@
 services:
-  # ─── PHP + Apache ───────────────────────────────────────
+  # PHP + Apache
   app:
     build:
       context: .
       dockerfile: docker/Dockerfile
-    container_name: busticket_app
     ports:
       - "8088:80"
     volumes:
@@ -23,13 +22,12 @@ services:
       - busticket_net
     restart: unless-stopped
 
-  # ─── MySQL ──────────────────────────────────────────────
+  # MySQL
   db:
     image: mysql:8.0
     command: --default-time-zone=+07:00
-    container_name: busticket_db
     ports:
-      - "3307:3306"          # 3307 tránh xung đột XAMPP local
+      - "3307:3306"          # 3307 avoids conflicts with local XAMPP/MySQL.
     environment:
       MYSQL_ROOT_PASSWORD: root123
       MYSQL_DATABASE: busticket
@@ -48,10 +46,9 @@ services:
       - busticket_net
     restart: unless-stopped
 
-  # ─── phpMyAdmin ─────────────────────────────────────────
+  # phpMyAdmin
   phpmyadmin:
     image: phpmyadmin:latest
-    container_name: busticket_pma
     ports:
       - "8081:80"
     environment:

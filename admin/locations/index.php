@@ -1,4 +1,14 @@
 <?php
+/**
+ * admin/locations/index.php
+ * 
+ * TỔNG QUAN FILE (FILE OVERVIEW):
+ * - Đây là trang Quản lý Danh mục Bến Xe (Locations).
+ * - Cung cấp giao diện CRUD (Create, Read, Update, Delete) cho các điểm đi và điểm đến.
+ * - Cho phép Admin thêm mới bến xe, cập nhật tên/địa chỉ/tỉnh thành của bến, và xoá bến xe.
+ * - Xử lý logic Form bằng phương thức POST ngay trong cùng file (Sử dụng các hidden input `action`).
+ * - Xử lý phân trang (Pagination) và tìm kiếm bến xe theo từ khóa (Search).
+ */
 // admin/locations/index.php
 require '../../db.php';
 require '../auth_check.php';
@@ -17,33 +27,41 @@ function locationsRespond(bool $success, string $msg, bool $ajax): void {
     $_SESSION['flash'] = ['type' => $success ? 'success' : 'error', 'msg' => $msg];
 }
 
-// Handle POST actions
+// Xử lý các hành động gửi lên từ form (POST actions)
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $action = $_POST['action'] ?? '';
+    $action = $_POST['action'] ?? ''; // Lấy hành động cần thực hiện: 'create', 'update' hoặc 'delete'
     $ok = false;
     $msg = 'Yêu cầu không hợp lệ.';
 
+    // --- 1. Xử lý Thêm mới bến xe ---
     if ($action === 'create') {
-        $province = trim($_POST['province'] ?? '');
-        $station  = trim($_POST['station'] ?? '');
+        $province = trim($_POST['province'] ?? ''); // Lọc khoảng trắng tên tỉnh
+        $station  = trim($_POST['station'] ?? '');  // Lọc khoảng trắng tên bến
+        
         if ($province && $station) {
             try {
+                // Sử dụng Prepared Statement để chèn dữ liệu mới, ngăn chặn SQL Injection
                 $pdo->prepare("INSERT INTO Location (province, station) VALUES (?, ?)")
                     ->execute([$province, $station]);
                 $ok = true;
                 $msg = "Đã thêm bến xe \"$station\" thành công!";
             } catch (Exception $e) {
+                // Bắt lỗi hệ thống hoặc trùng lặp (nếu có config Unique)
                 $msg = 'Lỗi: ' . $e->getMessage();
             }
         } else {
             $msg = 'Vui lòng điền đầy đủ thông tin.';
         }
+        
+    // --- 2. Xử lý Cập nhật bến xe ---
     } elseif ($action === 'update') {
-        $id       = (int)($_POST['id'] ?? 0);
+        $id       = (int)($_POST['id'] ?? 0); // Lấy ID bến xe cần sửa
         $province = trim($_POST['province'] ?? '');
         $station  = trim($_POST['station'] ?? '');
+        
         if ($id && $province && $station) {
             try {
+                // Cập nhật thông tin dựa theo loca_id
                 $pdo->prepare("UPDATE Location SET province=?, station=? WHERE loca_id=?")
                     ->execute([$province, $station, $id]);
                 $ok = true;
@@ -54,16 +72,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $msg = 'Vui lòng điền đầy đủ thông tin.';
         }
+        
+    // --- 3. Xử lý Xóa bến xe ---
     } elseif ($action === 'delete') {
         $id = (int)($_POST['id'] ?? 0);
+        
         if ($id) {
             try {
-                // Check if location is used in trips
+                // KIỂM TRA RÀNG BUỘC (FOREIGN KEY check logic): 
+                // Xem bến xe này có đang được sử dụng ở chuyến đi nào không (làm bến đi hoặc bến đến)
                 $used = $pdo->prepare("SELECT COUNT(*) FROM Trip WHERE depart_addr=? OR arrive_addr=?");
                 $used->execute([$id, $id]);
+                
                 if ($used->fetchColumn() > 0) {
+                    // Nếu đang được dùng, chặn hành động xóa để tránh lỗi mất dữ liệu liên kết
                     $msg = 'Không thể xoá! Bến xe này đang được sử dụng trong các chuyến đi.';
                 } else {
+                    // Nếu chưa sử dụng, tiến hành xóa
                     $pdo->prepare("DELETE FROM Location WHERE loca_id=?")->execute([$id]);
                     $ok = true;
                     $msg = 'Đã xoá bến xe thành công.';
@@ -73,12 +98,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     }
+    
+    // Trả về kết quả (dưới dạng JSON nếu là AJAX, hoặc redirect kèm session flash nếu là submit form thường)
     locationsRespond($ok, $msg, $is_ajax);
     header('Location: /admin/locations/');
     exit;
 }
 
-// Fetch data
+// Lấy danh sách toàn bộ bến xe để hiển thị
+// Đồng thời đếm số lượng chuyến đi (trip_count) liên quan đến bến xe này bằng truy vấn lồng (Subquery)
 $locations = $pdo->query("
     SELECT l.*,
         (SELECT COUNT(*) FROM Trip WHERE depart_addr = l.loca_id OR arrive_addr = l.loca_id) AS trip_count
@@ -330,41 +358,49 @@ ob_start();
 
 </div>
 
-</div>
-
 <?php
 $content = ob_get_clean();
 $extra_js = <<<JS
 <script>
+// ==========================================
+// 1. MODULE QUẢN LÝ POPUP (MODAL) VÀ AJAX FORM
+// ==========================================
 (function () {
+    // Hàm tiện ích để lấy nhanh các thành phần DOM (HTML Elements) liên quan đến Modal
     function getEls() {
         return {
-            modalOverlay: document.getElementById('modalOverlay'),
-            btnOpenCreate: document.getElementById('btnOpenCreate'),
-            modalCreate: document.getElementById('modalCreate'),
-            modalEdit: document.getElementById('modalEdit'),
+            modalOverlay: document.getElementById('modalOverlay'), // Lớp phủ nền mờ đen
+            btnOpenCreate: document.getElementById('btnOpenCreate'), // Nút "Thêm bến xe"
+            modalCreate: document.getElementById('modalCreate'), // Form thêm mới
+            modalEdit: document.getElementById('modalEdit'),     // Form chỉnh sửa
         };
     }
 
+    // Hiển thị thông báo góc màn hình (Toast) thay vì dùng alert() mặc định
     function showToast(message, success = true) {
         const old = document.querySelector('.locations-toast');
-        if (old) old.remove();
+        if (old) old.remove(); // Xoá thông báo cũ nếu đang hiện
+        
         const toast = document.createElement('div');
         toast.className = 'locations-toast alert ' + (success ? 'alert-success' : 'alert-danger') + ' d-flex align-items-center gap-2';
         toast.innerHTML = '<i class="bi ' + (success ? 'bi-check-circle' : 'bi-exclamation-triangle') + '"></i><span class="fw-medium"></span>';
         toast.querySelector('span').textContent = message;
+        
         document.body.appendChild(toast);
+        // Tự động tắt sau 2.6 giây
         setTimeout(() => toast.remove(), 2600);
     }
 
+    // Mở một popup Modal cụ thể (truyền vào ID của modal)
     function openModal(id) {
         const { modalOverlay } = getEls();
         if (!modalOverlay) return;
         modalOverlay.classList.remove('d-none');
-        modalOverlay.classList.add('d-flex');
-        document.getElementById(id)?.classList.remove('d-none');
+        modalOverlay.classList.add('d-flex'); // Hiện lớp phủ mờ
+        document.getElementById(id)?.classList.remove('d-none'); // Hiện form cần thiết
     }
 
+    // Hàm gắn dữ liệu của dòng đang chọn vào Form Chỉnh Sửa rồi mở Form lên
     function openEdit(id, province, station) {
         document.getElementById('editId').value = id;
         document.getElementById('editProvince').value = province;
@@ -372,43 +408,55 @@ $extra_js = <<<JS
         openModal('modalEdit');
     }
 
+    // Hàm đóng tất cả các Modal đang mở
     function closeModal() {
         const { modalOverlay } = getEls();
         if (!modalOverlay) return;
         modalOverlay.classList.add('d-none');
         modalOverlay.classList.remove('d-flex');
+        // Ẩn tất cả các form con bên trong lớp phủ
         modalOverlay.querySelectorAll(':scope > div').forEach(modal => {
             modal.classList.add('d-none');
         });
     }
 
+    // --- TÍNH NĂNG ĐẶC BIỆT: LOAD LẠI BẢNG BẰNG AJAX THAY VÌ F5 TOÀN TRANG ---
     function refreshLocationsPage() {
+        // Gửi 1 request GET về chính đường dẫn hiện tại của trang
         return fetch(window.location.href, {
             headers: {
                 'X-Requested-With': 'XMLHttpRequest',
-                'Cache-Control': 'no-cache'
+                'Cache-Control': 'no-cache' // Bắt buộc lấy dữ liệu mới nhất từ DB
             }
         })
         .then(response => response.text())
         .then(html => {
+            // Biến chuỗi HTML trả về thành cây DOM ảo
             const doc = new DOMParser().parseFromString(html, 'text/html');
             const current = document.getElementById('locations-page');
             const next = doc.getElementById('locations-page');
+            
+            // Nếu thành công, chép đè nội dung vùng bảng (locations-page) mới vào vị trí cũ
             if (current && next) {
                 current.replaceWith(next);
+                // Vì DOM mới sinh ra chưa được gắn sự kiện (event), ta phải gọi lại hàm gán sự kiện
                 bindLocationsPage();
             }
         });
     }
 
+    // Xử lý khi ấn nút "Lưu" trên các form (Thêm mới / Sửa / Xóa)
     function submitLocationForm(form) {
         const submitBtn = form.querySelector('[type="submit"]');
         const oldHtml = submitBtn ? submitBtn.innerHTML : '';
+        
+        // Đổi nút thành "Đang lưu..." và khoá lại để khách không bấm đúp
         if (submitBtn) {
             submitBtn.disabled = true;
             submitBtn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> Đang lưu...';
         }
 
+        // Gửi dữ liệu form lên server (PHP sẽ đón qua biến POST)
         fetch('/admin/locations/', {
             method: 'POST',
             headers: { 'X-Requested-With': 'XMLHttpRequest' },
@@ -417,15 +465,16 @@ $extra_js = <<<JS
         .then(response => response.json())
         .then(data => {
             if (!data.success) {
-                showToast(data.msg || 'Có lỗi xảy ra.', false);
+                showToast(data.msg || 'Có lỗi xảy ra.', false); // Báo lỗi
                 return;
             }
-            closeModal();
-            showToast(data.msg || 'Đã cập nhật.');
-            return refreshLocationsPage();
+            closeModal(); // Đóng popup
+            showToast(data.msg || 'Đã cập nhật.'); // Báo thành công
+            return refreshLocationsPage(); // Load lại bảng dữ liệu mới
         })
         .catch(() => showToast('Lỗi kết nối máy chủ.', false))
         .finally(() => {
+            // Mở khoá lại nút bấm
             if (submitBtn) {
                 submitBtn.disabled = false;
                 submitBtn.innerHTML = oldHtml;
@@ -433,23 +482,29 @@ $extra_js = <<<JS
         });
     }
 
+    // Hàm Khởi tạo và gắn các Event Listener (Lắng nghe sự kiện click, submit)
     function bindLocationsPage() {
         const { modalOverlay, btnOpenCreate, modalCreate, modalEdit } = getEls();
 
         if (!modalOverlay || !btnOpenCreate || !modalCreate || !modalEdit) return;
 
+        // Sự kiện: Nút Mở form thêm mới
         btnOpenCreate.addEventListener('click', () => openModal('modalCreate'));
 
+        // Sự kiện: Các nút Chỉnh sửa trên từng dòng của bảng
         document.querySelectorAll('.js-edit-location').forEach(button => {
             button.addEventListener('click', () => {
+                // Lấy data-* attributes HTML5 gắn vào form sửa
                 openEdit(button.dataset.id, button.dataset.province, button.dataset.station);
             });
         });
 
+        // Sự kiện: Đóng popup khi ấn nút Hủy
         document.querySelectorAll('.js-close-modal').forEach(button => {
             button.addEventListener('click', closeModal);
         });
 
+        // Sự kiện: Bắt thao tác Submit form (thay vì tải lại trang, ta chạy Ajax)
         document.querySelectorAll('.js-location-form').forEach(form => {
             form.addEventListener('submit', event => {
                 event.preventDefault();
@@ -467,35 +522,46 @@ $extra_js = <<<JS
     bindLocationsPage();
 })();
 
+// ==========================================
+// 2. MODULE TÌM KIẾM BẾN XE TRỰC TIẾP (LIVE SEARCH)
+// ==========================================
 function bindLocationSearch() {
-    const input = document.getElementById('locationSearch');
-    const noResults = document.getElementById('locationNoResults');
-    const title = document.getElementById('locationTableTitle');
-    const suggestionsBox = document.getElementById('searchSuggestions');
+    const input = document.getElementById('locationSearch'); // Ô nhập từ khóa
+    const noResults = document.getElementById('locationNoResults'); // Thông báo rỗng
+    const title = document.getElementById('locationTableTitle'); // Tiêu đề đếm kết quả
+    const suggestionsBox = document.getElementById('searchSuggestions'); // Bảng gợi ý rớt xuống
     if (!input) return;
 
-    // Chuẩn hóa chuỗi: bỏ dấu + lowercase để so sánh không phân biệt dấu tiếng Việt
+    // Hàm hỗ trợ xóa dấu Tiếng Việt (VD: "Bến Tre" -> "ben tre") để tìm kiếm dễ hơn
     function normalize(str) {
         return str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     }
 
+    // Bắt sự kiện mỗi khi người dùng gõ phím vào ô Search
     input.addEventListener('input', function () {
-        const q = normalize(this.value.trim());
+        const q = normalize(this.value.trim()); // Từ khóa đã bỏ dấu
         const rows = document.querySelectorAll('#locationTableBody .location-row');
-        let visible = 0;
-        let suggestions = new Set(); // Dùng Set để lọc trùng lặp gợi ý
+        let visible = 0; // Biến đếm số hàng thoả mãn
+        let suggestions = new Set(); // Dùng Set để lọc trùng lặp các từ gợi ý
 
+        // Duyệt qua từng hàng trong bảng HTML
         rows.forEach(row => {
             const rawStation = row.dataset.station || '';
             const rawProvince = row.dataset.province || '';
+            
+            // Xóa dấu tiếng việt của dữ liệu tĩnh
             const station  = normalize(rawStation);
             const province = normalize(rawProvince);
             
+            // Kiểm tra xem từ khóa có nằm trong Tên bến hoặc Tên tỉnh hay không
             const match = !q || station.includes(q) || province.includes(q);
+            
+            // Ẩn hoặc Hiện hàng tương ứng (thuần DOM, cực kỳ nhanh)
             row.style.display = match ? '' : 'none';
             
             if (match) {
                 visible++;
+                // Nếu đang có gõ từ khóa, thêm tên trạm/tỉnh vào Hộp Gợi Ý
                 if (q) {
                     if (station.includes(q)) suggestions.add(rawStation.replace(/(^\w|\s\w)/g, m => m.toUpperCase()));
                     if (province.includes(q)) suggestions.add(rawProvince.replace(/(^\w|\s\w)/g, m => m.toUpperCase()));
@@ -503,17 +569,17 @@ function bindLocationSearch() {
             }
         });
 
-        // Hàng "không tìm thấy"
+        // Ẩn/Hiện dòng chữ "Không tìm thấy kết quả"
         if (noResults) noResults.classList.toggle('d-none', visible > 0 || !q);
 
-        // Cập nhật tiêu đề bảng
+        // Cập nhật linh động tiêu đề bảng (VD: "Danh sách bến xe - 3 kết quả")
         if (title) {
             title.textContent = q
                 ? 'Danh sách bến xe \u2014 ' + visible + ' kết quả'
                 : 'Danh sách bến xe (' + rows.length + ')';
         }
 
-        // Hiển thị gợi ý (suggestions)
+        // Vẽ lại danh sách Gợi ý (Suggestions Dropdown)
         if (suggestionsBox) {
             suggestionsBox.innerHTML = '';
             if (q && suggestions.size > 0) {
@@ -523,11 +589,13 @@ function bindLocationSearch() {
                     li.className = 'list-group-item list-group-item-action cursor-pointer small py-2';
                     li.textContent = suggestion;
                     li.style.cursor = 'pointer';
+                    
+                    // Sự kiện khi bấm vào 1 từ trong hộp gợi ý
                     li.addEventListener('mousedown', function(e) {
-                        e.preventDefault(); // Ngăn mất focus của input
-                        input.value = suggestion;
-                        input.dispatchEvent(new Event('input')); // Kích hoạt lại sự kiện lọc
-                        suggestionsBox.classList.add('d-none');
+                        e.preventDefault(); // Ngăn mất focus của ô input
+                        input.value = suggestion; // Gắn giá trị vào ô input
+                        input.dispatchEvent(new Event('input')); // Ép ô input tự lọc lại bảng một lần nữa
+                        suggestionsBox.classList.add('d-none'); // Ẩn hộp gợi ý đi
                     });
                     suggestionsBox.appendChild(li);
                 });
@@ -537,11 +605,12 @@ function bindLocationSearch() {
         }
     });
 
-    // Ẩn gợi ý khi click ra ngoài (blur)
+    // Ẩn hộp gợi ý khi click ra ngoài vùng tìm kiếm (blur)
     input.addEventListener('blur', function() {
         if (suggestionsBox) suggestionsBox.classList.add('d-none');
     });
 
+    // Hiện lại hộp gợi ý khi click chuột vào lại vùng tìm kiếm (focus)
     input.addEventListener('focus', function() {
         if (this.value.trim() && suggestionsBox && suggestionsBox.children.length > 0) {
             suggestionsBox.classList.remove('d-none');

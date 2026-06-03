@@ -1,17 +1,32 @@
 <?php
+/**
+ * admin/orders/print_ticket.php
+ * 
+ * TỔNG QUAN FILE (FILE OVERVIEW):
+ * - Trang HTML đặc biệt được thiết kế để xuất định dạng In vé (In nhiệt hoặc in bill).
+ * - Mẫu vé có độ rộng tối ưu (ví dụ 80mm cho máy in nhiệt mini), ẩn hoàn toàn các thanh menu, sidebar.
+ * - Tự động tạo mã vạch (Barcode 39) từ mã vé (Ticket Code).
+ * - Gọi lệnh `window.print()` tự động bằng Javascript ngay khi load trang.
+ */
 // admin/orders/print_ticket.php
 require '../../db.php';
 require '../auth_check.php';
 
-$order_id = (int)($_GET['id'] ?? 0);
+$order_id = (int)($_GET['id'] ?? 0); // Lấy mã đơn hàng từ URL
 if (!$order_id) { header('Location: /admin/orders/'); exit; }
 
+// --- TRUY VẤN DỮ LIỆU ĐỂ IN VÉ ---
 $stmt = $pdo->prepare("
     SELECT o.*, 
            c.name AS cus_name, c.phoneNum, c.email,
            t.depart_time, t.arr_time, t.type AS vehicle_type,
+           
+           -- Lấy tên bến đi
            l1.station AS from_loc, l1.province AS from_province,
+           -- Lấy tên bến đến
            l2.station AS to_loc, l2.province AS to_province,
+           
+           -- Gộp các mã ghế thành 1 chuỗi để in gọn trên vé (VD: A01, A02)
            GROUP_CONCAT(s.seat_code ORDER BY s.seat_code SEPARATOR ', ') AS seats,
            COUNT(s.seat_id) AS seat_count
     FROM `Order` o
@@ -26,8 +41,10 @@ $stmt = $pdo->prepare("
 $stmt->execute([$order_id]);
 $o = $stmt->fetch();
 
+// Chặn truy cập nếu nhập ID linh tinh
 if (!$o) { header('Location: /admin/orders/'); exit; }
 
+// Kiểm tra xem vé này đã thu tiền thật sự chưa
 $is_paid = ($o['status'] === 'confirmed' || $o['paid_at'] !== null);
 ?>
 <!DOCTYPE html>
@@ -166,7 +183,9 @@ $is_paid = ($o['status'] === 'confirmed' || $o['paid_at'] !== null);
 </div>
 
 <script>
-    // Tự động mở hộp thoại in sau 500ms
+    // JS HỖ TRỢ IN:
+    // Tự động mở hộp thoại in (Print Dialog) của hệ điều hành sau 500ms
+    // Giúp admin thao tác cực nhanh, không cần ấn chuột thêm.
     setTimeout(() => {
         window.print();
     }, 500);

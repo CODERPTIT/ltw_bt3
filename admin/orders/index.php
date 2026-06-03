@@ -1,32 +1,59 @@
 <?php
+/**
+ * admin/orders/index.php
+ * 
+ * TỔNG QUAN FILE (FILE OVERVIEW):
+ * - File này là màn hình chính Quản lý Đơn hàng (Orders).
+ * - Hiển thị danh sách tất cả các đơn đặt vé trong hệ thống với đầy đủ thông tin: 
+ *   Mã vé, Thông tin khách, Hành trình, Số ghế, Giá tiền, Trạng thái đơn.
+ * - Hỗ trợ các bộ lọc nâng cao: Lọc theo thời gian tạo đơn, theo Trạng thái (Pending, Approved, Confirmed), 
+ *   Lọc theo chuyến xe (Trip), và ô tìm kiếm (tìm theo SĐT, mã vé, tên khách).
+ * - Hỗ trợ xuất dữ liệu ra file CSV (Tải về báo cáo) thông qua biến `export=csv`.
+ * - Tích hợp gọi Ajax cập nhật trạng thái đơn (duyệt/hủy) từ file update_status.php.
+ */
 // admin/orders/index.php
 require '../../db.php';
 require '../auth_check.php';
 
 $page_title = 'Quản Lý Đơn Hàng';
+$page_title = 'Quản Lý Đơn Hàng';
+
+// --- 1. XÂY DỰNG BỘ LỌC ĐỘNG (DYNAMIC FILTERS) ---
+// Mảng $where lưu trữ các điều kiện lọc SQL, mặc định luôn đúng ('1=1') để dễ dàng nối chuỗi bằng AND
 $where  = ['1=1'];
+// Mảng $params lưu trữ giá trị truyền vào tương ứng với các biến :bind (PDO parameter binding) chống SQL Injection
 $params = [];
 
+// 1.1 Lọc theo trạng thái đơn hàng (status)
 if (!empty($_GET['status'])) {
     $where[] = 'o.status = :status';
     $params['status'] = $_GET['status'];
 }
+
+// 1.2 Lọc tự do bằng thanh tìm kiếm (Tìm theo Tên KH, SĐT, Mã vé hoặc ID)
 if (!empty($_GET['search'])) {
     $where[] = '(c.name LIKE :s1 OR c.phoneNum LIKE :s2 OR o.ticket_code LIKE :s3 OR o.order_id = :id_s)';
+    // Dùng toán tử % trong LIKE để tìm kiếm chuỗi chứa từ khóa
     $params['s1']   = '%' . $_GET['search'] . '%';
     $params['s2']   = '%' . $_GET['search'] . '%';
     $params['s3']   = '%' . $_GET['search'] . '%';
+    // Chuyển search sang dạng số nguyên (nếu có) để tìm chính xác theo order_id
     $params['id_s'] = (int)$_GET['search'];
 }
+
+// 1.3 Lọc theo Ngày đặt vé (booking_date)
 if (!empty($_GET['date'])) {
     $where[] = 'DATE(o.booking_date) = :date';
     $params['date'] = $_GET['date'];
 }
+
+// 1.4 Lọc theo Phương thức thanh toán (cash / transfer)
 if (!empty($_GET['payment'])) {
     $where[] = 'o.payment_method = :payment';
     $params['payment'] = $_GET['payment'];
 }
 
+// --- 2. TRUY VẤN DANH SÁCH ĐƠN HÀNG (QUERY ORDERS) ---
 $sql = "
     SELECT o.order_id AS id, o.ticket_code,
            c.name AS customer_name, c.phoneNum AS phone,
@@ -35,40 +62,64 @@ $sql = "
            o.booking_date AS created_at, o.expires_at,
            t.depart_time AS departure_time,
            l1.station AS from_loc, l2.station AS to_loc,
+           
+           -- Tính số lượng ghế đã đặt của từng đơn
            COUNT(s.seat_id) AS seat_count
     FROM `Order` o
+    -- JOIN để lấy thông tin khách hàng
     JOIN Customer c  ON o.cus_id   = c.cus_id
+    -- JOIN để lấy thông tin chuyến xe (Trip) và bến xe (Location)
     JOIN Trip t      ON o.trip_id  = t.trip_id
     JOIN Location l1 ON t.depart_addr = l1.loca_id
     JOIN Location l2 ON t.arrive_addr = l2.loca_id
+    -- LEFT JOIN Seat vì có thể có lỗi đơn hàng chưa có ghế
     LEFT JOIN Seat s ON s.order_id = o.order_id
+    
+    -- Gắn nối chuỗi các điều kiện lọc (Filters)
     WHERE " . implode(' AND ', $where) . "
+    
+    -- Gộp nhóm theo đơn hàng để đếm (COUNT) số ghế
     GROUP BY o.order_id
+    
+    -- Sắp xếp ưu tiên: Chờ duyệt (pending) lên đầu, tiếp đến Chờ thu (approved)...
     ORDER BY FIELD(o.status,'pending','approved','confirmed','cancelled'), o.booking_date DESC
 ";
 
+// --- 3. ĐẾM VÀ PHÂN TRANG (PAGINATION) ---
+// Tính tổng số đơn hàng thỏa mãn bộ lọc để tạo các nút Chuyển trang
 $count_sql  = "SELECT COUNT(o.order_id) FROM `Order` o JOIN Customer c ON o.cus_id = c.cus_id WHERE " . implode(' AND ', $where);
 $count_stmt = $pdo->prepare($count_sql);
 $count_stmt->execute($params);
-$total_orders = (int)$count_stmt->fetchColumn();
+$total_orders = (int)$count_stmt->fetchColumn(); // Tổng số bản ghi (Đơn hàng)
 
-$limit = 20;
-$page  = max(1, (int)($_GET['page'] ?? 1));
+$limit = 20; // 20 đơn / 1 trang
+$page  = max(1, (int)($_GET['page'] ?? 1)); // Lấy trang hiện tại
 $total_pages = max(1, (int)ceil($total_orders / $limit));
 if ($page > $total_pages) $page = $total_pages;
-$offset = ($page - 1) * $limit;
+
+$offset = ($page - 1) * $limit; // Điểm bắt đầu cắt dữ liệu SQL
 $sql .= " LIMIT $limit OFFSET $offset";
+
+// Chạy SQL lấy dữ liệu đơn hàng
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
 $orders = $stmt->fetchAll();
 
+// --- 4. TRUY VẤN CÁC CHỈ SỐ NHANH (STATS BADGES) ---
 $today = date('Y-m-d');
+// Doanh thu hôm nay
 $_st = $pdo->prepare("SELECT COALESCE(SUM(total),0) FROM `Order` WHERE status='confirmed' AND DATE(paid_at)=?");
 $_st->execute([$today]); $rev_today = (float)$_st->fetchColumn();
+
+// Doanh thu tháng này
 $_st = $pdo->prepare("SELECT COALESCE(SUM(total),0) FROM `Order` WHERE status='confirmed' AND DATE_FORMAT(paid_at,'%Y-%m')=DATE_FORMAT(NOW(),'%Y-%m')");
 $_st->execute([]); $rev_month = (float)$_st->fetchColumn();
+
+// Số lượng đơn các loại trạng thái
 $pending_count  = (int)$pdo->query("SELECT COUNT(*) FROM `Order` WHERE status='pending'")->fetchColumn();
 $approved_count = (int)$pdo->query("SELECT COUNT(*) FROM `Order` WHERE status='approved'")->fetchColumn();
+
+// Tổng số đơn hôm nay
 $_st = $pdo->prepare("SELECT COUNT(*) FROM `Order` WHERE DATE(booking_date)=?");
 $_st->execute([$today]); $orders_today = (int)$_st->fetchColumn();
 
@@ -355,9 +406,14 @@ ob_start();
 $content = ob_get_clean();
 $extra_js = <<<JS
 <script>
-let ordersAutoRefreshBusy = false;
-let ordersAutoRefreshSignature = '';
+// ==========================================
+// MODULE: LÀM MỚI BẢNG ĐƠN HÀNG TỰ ĐỘNG VÀ XỬ LÝ NÚT THAO TÁC
+// ==========================================
+let ordersAutoRefreshBusy = false; // Cờ chặn request chồng chéo
+let ordersAutoRefreshSignature = ''; // Chữ ký dữ liệu để so sánh xem có thay đổi không
 
+// Hàm tạo "chữ ký" (signature) từ chính nội dung text đang hiển thị trên giao diện
+// Nếu nội dung khác đi tức là có đơn hàng mới / đổi trạng thái
 function getOrdersSignature() {
     return [
         document.getElementById('orders-action-badges')?.innerText || '',
@@ -366,19 +422,21 @@ function getOrdersSignature() {
     ].join('|');
 }
 
+// Hàm thay thế một thẻ HTML cũ bằng thẻ HTML mới lấy từ dữ liệu fetch về
 function replaceSectionFromDoc(doc, id) {
     const current = document.getElementById(id);
     const next = doc.getElementById(id);
     if (current && next) current.replaceWith(next);
 }
 
+// Hàm làm mới lại trang ngầm bằng Ajax
 function refreshOrdersNow({highlight = false} = {}) {
     if (ordersAutoRefreshBusy) return Promise.resolve(false);
     ordersAutoRefreshBusy = true;
 
     return fetch(window.location.href, {
         headers: {
-            'X-Requested-With': 'XMLHttpRequest',
+            'X-Requested-With': 'XMLHttpRequest', // Đánh dấu là Ajax
             'Cache-Control': 'no-cache'
         }
     })
@@ -387,13 +445,18 @@ function refreshOrdersNow({highlight = false} = {}) {
         const doc = new DOMParser().parseFromString(html, 'text/html');
         const oldSignature = ordersAutoRefreshSignature || getOrdersSignature();
 
+        // 1. Cập nhật thanh Badge thống kê
         replaceSectionFromDoc(doc, 'orders-action-badges');
+        // 2. Cập nhật dòng Thống kê
         replaceSectionFromDoc(doc, 'orders-stats');
+        // 3. Cập nhật nội dung Bảng chính
         replaceSectionFromDoc(doc, 'orders-table');
 
         const newSignature = getOrdersSignature();
         ordersAutoRefreshSignature = newSignature;
 
+        // Nếu người dùng vừa có hành động (đổi trạng thái) và bảng có thay đổi
+        // Tạo hiệu ứng nháy viền Xanh để báo hiệu đã load xong
         if (highlight && oldSignature !== newSignature) {
             const table = document.getElementById('orders-table');
             if (table) {
@@ -405,10 +468,11 @@ function refreshOrdersNow({highlight = false} = {}) {
     })
     .catch(() => false)
     .finally(() => {
-        ordersAutoRefreshBusy = false;
+        ordersAutoRefreshBusy = false; // Cho phép thực thi request khác
     });
 }
 
+// Hàm tải nội dung từ URL nhưng bằng Ajax (Dành cho việc Lọc / Phân trang không load lại trang)
 function loadOrdersUrl(url, {push = true, highlight = false} = {}) {
     if (ordersAutoRefreshBusy) return Promise.resolve(false);
     ordersAutoRefreshBusy = true;
@@ -426,7 +490,11 @@ function loadOrdersUrl(url, {push = true, highlight = false} = {}) {
         replaceSectionFromDoc(doc, 'orders-stats');
         replaceSectionFromDoc(doc, 'orders-table');
         ordersAutoRefreshSignature = getOrdersSignature();
+        
+        // Cập nhật đường link trên thanh địa chỉ trình duyệt (History API) mà không load trang
         if (push) history.pushState({}, '', url);
+        
+        // Nháy viền Xanh dương báo hiệu đã tải url thành công
         if (highlight) {
             const table = document.getElementById('orders-table');
             if (table) {
@@ -442,11 +510,12 @@ function loadOrdersUrl(url, {push = true, highlight = false} = {}) {
     });
 }
 
+// Hàm Xử lý khi Admin ấn Duyệt / Huỷ / Thu tiền ngay trên bảng
 function updateOrderStatus(e, btn, url, confirmMsg) {
     e.preventDefault();
-    if (!confirm(confirmMsg)) return;
+    if (!confirm(confirmMsg)) return; // Hỏi xác nhận
     
-    // Disable buttons in this row
+    // Khoá các nút bấm trong cùng một dòng để chống double click
     const row = btn.closest('tr');
     const buttons = row.querySelectorAll('a');
     buttons.forEach(b => {
@@ -454,7 +523,7 @@ function updateOrderStatus(e, btn, url, confirmMsg) {
         b.style.opacity = '0.5';
     });
     
-    // Show loading text on the clicked button
+    // Hiện thông báo "Đang xử lý..."
     const oldHtml = btn.innerHTML;
     btn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> Đang xử lý...';
     
@@ -466,10 +535,12 @@ function updateOrderStatus(e, btn, url, confirmMsg) {
     .then(response => response.json())
     .then(data => {
         if (data.success) {
-            row.classList.add('bg-green-50');
+            row.classList.add('bg-green-50'); // Tô nền xanh dòng thành công
+            // Chờ một chút rồi gọi hàm refresh bảng để lấy dữ liệu mới nhất
             setTimeout(() => refreshOrdersNow({highlight: true}), 300);
         } else {
-            alert(data.msg || 'Có lỗi xảy ra.');
+            alert(data.msg || 'Có lỗi xảy ra.'); // Báo lỗi
+            // Phục hồi lại nút
             buttons.forEach(b => {
                 b.style.pointerEvents = 'auto';
                 b.style.opacity = '1';
@@ -487,10 +558,14 @@ function updateOrderStatus(e, btn, url, confirmMsg) {
     });
 }
 
+// Khởi chạy khi DOM load xong
 document.addEventListener('DOMContentLoaded', () => {
     ordersAutoRefreshSignature = getOrdersSignature();
+    
+    // Tự động Polling làm mới bảng 3 giây một lần (Không làm F5 trang)
     setInterval(() => refreshOrdersNow({highlight: true}), 3000);
 
+    // Bắt sự kiện Gửi Form Lọc (Filter) bằng Ajax
     const filterForm = document.getElementById('orders-filter-form');
     if (filterForm) {
         filterForm.addEventListener('submit', event => {
@@ -500,21 +575,26 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    // Bắt sự kiện Chuyển trang (Pagination) bằng Ajax
     document.addEventListener('click', event => {
         const pageLink = event.target.closest('#orders-table .pagination a');
         if (!pageLink) return;
-        event.preventDefault();
+        event.preventDefault(); // Chặn hành vi click thẻ <a>
         loadOrdersUrl(pageLink.href, {push: true, highlight: true});
     });
 
     bindOrderSearchSuggestions();
 });
 
+// ==========================================
+// MODULE: TÌM KIẾM ĐƠN HÀNG TRỰC TIẾP (AUTOCOMPLETE SUGGESTIONS)
+// ==========================================
 function bindOrderSearchSuggestions() {
     const input = document.getElementById('orderSearch');
     const suggestionsBox = document.getElementById('orderSuggestions');
     if (!input || !suggestionsBox) return;
 
+    // Chuẩn hoá chuỗi bỏ dấu tiếng Việt để so sánh
     function normalize(str) {
         return str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     }
@@ -523,25 +603,29 @@ function bindOrderSearchSuggestions() {
         const q = normalize(this.value.trim());
         let suggestions = new Set();
         
+        // Quét tất cả các dòng trên bảng hiện hành
         const rows = document.querySelectorAll('#orders-table tbody tr');
 
         if (q) {
             rows.forEach(row => {
+                // 1. Quét tìm mã vé (Ticket Code)
                 const codeEl = row.querySelector('td:nth-child(1) p.fw-bold');
                 if (codeEl) {
                     const code = codeEl.textContent.trim().replace('#', '');
                     if (normalize(code).includes(q)) suggestions.add(code);
                 }
                 
+                // 2. Quét tìm tên Hành khách
                 const nameEl = row.querySelector('td:nth-child(2) p.fw-bold');
                 if (nameEl) {
                     let nameClone = nameEl.cloneNode(true);
                     const span = nameClone.querySelector('span');
-                    if (span) span.remove();
+                    if (span) span.remove(); // Bỏ badge "custom"
                     const name = nameClone.textContent.trim();
                     if (normalize(name).includes(q)) suggestions.add(name);
                 }
                 
+                // 3. Quét tìm số điện thoại
                 const phoneEl = row.querySelector('td:nth-child(2) p.text-muted');
                 if (phoneEl) {
                     const phone = phoneEl.textContent.trim();
@@ -550,6 +634,7 @@ function bindOrderSearchSuggestions() {
             });
         }
 
+        // Vẽ hộp Gợi ý nếu tìm thấy
         suggestionsBox.innerHTML = '';
         if (q && suggestions.size > 0) {
             suggestionsBox.classList.remove('d-none');

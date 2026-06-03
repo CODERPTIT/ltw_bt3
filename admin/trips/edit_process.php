@@ -3,42 +3,33 @@
 require '../../db.php';
 require '../auth_check.php';
 
+// Chỉ cho phép xử lý dữ liệu gửi bằng phương thức POST
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: /admin/trips/');
     exit;
 }
 
-$id          = (int)($_POST['id'] ?? 0);
-$depart_addr = (int)($_POST['depart_addr'] ?? 0);
-$arrive_addr = (int)($_POST['arrive_addr'] ?? 0);
-$depart_time = $_POST['depart_time'] ?? '';
-$arr_time    = $_POST['arr_time'] ?? '';
-$price       = (float)($_POST['price'] ?? 0);
-$total_seat  = (int)($_POST['total_seat'] ?? 0);
-$type        = trim($_POST['type'] ?? '');
+// Lấy ID chuyến đi cần cập nhật từ form gửi lên
+$id = (int)($_POST['id'] ?? 0);
 
-$depart_ts = $depart_time ? strtotime($depart_time) : false;
-$arrive_ts = $arr_time ? strtotime($arr_time) : false;
+// Nhập mã xác thực dữ liệu dùng chung (lấy dữ liệu đã lọc và các lỗi vào mảng $errors)
+require '_validate.php';
 
-$errors = [];
-if (!$id) $errors[] = 'Chuyến đi không hợp lệ.';
-if (!$depart_addr) $errors[] = 'Vui lòng chọn điểm đi.';
-if (!$arrive_addr) $errors[] = 'Vui lòng chọn điểm đến.';
-if ($depart_addr && $depart_addr === $arrive_addr) $errors[] = 'Điểm đi và điểm đến không được trùng nhau.';
-if (!$depart_time || !$depart_ts) $errors[] = 'Thời gian khởi hành không hợp lệ.';
-if (!$arr_time || !$arrive_ts) $errors[] = 'Thời gian đến không hợp lệ.';
-if ($depart_ts && $arrive_ts && $arrive_ts <= $depart_ts) $errors[] = 'Thời gian đến phải sau thời gian khởi hành.';
-if ($price <= 0) $errors[] = 'Giá vé không hợp lệ.';
-if ($total_seat <= 0) $errors[] = 'Tổng số ghế không hợp lệ.';
-if ($type === '') $errors[] = 'Vui lòng chọn loại xe.';
+// Bổ sung kiểm tra ID chuyến xe hợp lệ
+if (!$id) {
+    $errors[] = 'Chuyến đi không hợp lệ.';
+}
 
+// Nếu có bất kỳ lỗi nào trong quá trình kiểm tra
 if (!empty($errors)) {
+    // Lưu các lỗi kết hợp cách dòng bằng thẻ <br> vào session flash để hiển thị lên form sửa
     $_SESSION['flash'] = ['type' => 'danger', 'msg' => implode('<br>', $errors)];
     header('Location: /admin/trips/edit.php?id=' . $id);
     exit;
 }
 
 try {
+    // Chuẩn bị câu lệnh SQL cập nhật chuyến đi (sử dụng Prepared Statement chống SQL Injection)
     $stmt = $pdo->prepare("
         UPDATE Trip
         SET depart_addr = :from,
@@ -50,10 +41,12 @@ try {
             type = :type
         WHERE trip_id = :id
     ");
+    
+    // Thực thi câu lệnh cập nhật
     $stmt->execute([
         'from'  => $depart_addr,
         'to'    => $arrive_addr,
-        'dep'   => date('Y-m-d H:i:s', $depart_ts),
+        'dep'   => date('Y-m-d H:i:s', $depart_ts), // Chuyển đổi timestamp về định dạng datetime của CSDL
         'arr'   => date('Y-m-d H:i:s', $arrive_ts),
         'price' => $price,
         'seats' => $total_seat,
@@ -61,10 +54,13 @@ try {
         'id'    => $id,
     ]);
 
+    // Gán thông báo cập nhật thành công vào session flash
     $_SESSION['flash'] = ['type' => 'success', 'msg' => 'Cập nhật chuyến đi thành công!'];
 } catch (Exception $e) {
+    // Nếu có lỗi hệ thống hoặc lỗi CSDL, lưu thông báo lỗi vào session flash
     $_SESSION['flash'] = ['type' => 'danger', 'msg' => 'Lỗi: ' . $e->getMessage()];
 }
 
+// Chuyển hướng về trang danh sách chuyến xe
 header('Location: /admin/trips/');
 exit;

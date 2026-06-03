@@ -1,4 +1,14 @@
 <?php
+/**
+ * admin/layout.php
+ * 
+ * TỔNG QUAN FILE (FILE OVERVIEW):
+ * - File này là Layout khung giao diện chuẩn (Master Layout) cho toàn bộ trang Admin.
+ * - Chứa cấu trúc HTML cơ bản, thẻ <head> (nạp Bootstrap, Font, CSS tùy chỉnh) và Sidebar điều hướng bên trái.
+ * - Sử dụng biến $content (được tạo ra bởi các trang con thông qua ob_get_clean()) để nhúng nội dung chính vào phần <main>.
+ * - Chứa mã Javascript thực hiện Polling (gọi API /admin/realtime.php mỗi 3 giây) để cập nhật số lượng 
+ *   đơn hàng chờ duyệt (pending) lên thanh Sidebar theo thời gian thực mà không cần tải lại trang.
+ */
 // admin/layout.php - Bootstrap admin layout
 if (session_status() === PHP_SESSION_NONE) session_start();
 
@@ -188,18 +198,14 @@ function sidebarItem(string $href, string $icon, string $label, string $section,
 
         .admin-main .fs-3 { color: var(--admin-blue) !important; }
 
-        .admin-main .text-primary, .admin-main .text-success, .admin-main .text-info { color: var(--admin-primary) !important; }
-        .admin-main .text-warning, .admin-main .text-danger { color: var(--admin-accent) !important; }
+        .admin-main .text-primary { color: var(--admin-primary) !important; }
         .admin-main .text-muted, .admin-main .text-secondary { color: var(--admin-neutral-strong) !important; }
 
-        .admin-main .bg-primary, .admin-main .bg-success, .admin-main .bg-info { background-color: var(--admin-primary) !important; }
-        .admin-main .bg-warning, .admin-main .bg-danger { background-color: var(--admin-accent) !important; }
-        .admin-main .bg-primary-subtle, .admin-main .bg-success-subtle, .admin-main .bg-info-subtle,
-        .admin-main .bg-warning-subtle, .admin-main .bg-danger-subtle { background-color: var(--admin-soft) !important; }
+        .admin-main .bg-primary { background-color: var(--admin-primary) !important; }
+        .admin-main .bg-primary-subtle { background-color: var(--admin-soft) !important; }
         .admin-main .bg-secondary-subtle, .admin-main .bg-body-tertiary { background-color: var(--admin-neutral) !important; }
 
-        .admin-main .border-primary-subtle, .admin-main .border-success-subtle, .admin-main .border-info-subtle,
-        .admin-main .border-warning-subtle, .admin-main .border-danger-subtle, .admin-main .border-secondary-subtle {
+        .admin-main .border-primary-subtle, .admin-main .border-secondary-subtle {
             border-color: var(--admin-border) !important;
         }
 
@@ -326,16 +332,19 @@ function sidebarItem(string $href, string $icon, string $label, string $section,
 <script>
 
 
+// --- JS POLLING (THỜI GIAN THỰC CHO SIDEBAR VÀ GỌI EVENT ĐỂ REFRESH BẢNG) ---
 (function () {
-    let lastRealtimeSignature = '';
-    let realtimeBusy = false;
+    let lastRealtimeSignature = ''; // Lưu lại chữ ký (mã hash) của dữ liệu cũ để so sánh
+    let realtimeBusy = false; // Cờ kiểm tra xem có request nào đang chạy không (chống request chồng chéo)
 
+    // Hàm cập nhật số lượng badge đỏ trên menu Sidebar (chỗ Đơn hàng)
     function updateSidebarPending(count) {
         const ordersLink = document.querySelector('.admin-sidebar a[href="/admin/orders/"]');
         if (!ordersLink) return;
 
         let badge = ordersLink.querySelector('[data-admin-pending-badge]');
         if (count > 0) {
+            // Nếu có đơn, tạo badge nếu chưa có, rồi gắn số vào
             if (!badge) {
                 badge = document.createElement('span');
                 badge.className = 'badge text-bg-danger ms-auto';
@@ -344,40 +353,49 @@ function sidebarItem(string $href, string $icon, string $label, string $section,
             }
             badge.textContent = count;
         } else if (badge) {
+            // Nếu bằng 0 thì xóa badge đi
             badge.remove();
         }
     }
 
+    // Hàm Polling gửi request ngầm (Ajax) lên server
     function pollAdminRealtime() {
         if (realtimeBusy) return;
         realtimeBusy = true;
 
         fetch('/admin/realtime.php', {
             headers: {
-                'X-Requested-With': 'XMLHttpRequest',
+                'X-Requested-With': 'XMLHttpRequest', // Báo cho PHP biết đây là Ajax
                 'Cache-Control': 'no-cache'
             }
         })
         .then(response => response.ok ? response.json() : null)
         .then(data => {
             if (!data || !data.success) return;
+            
+            // 1. Cập nhật Sidebar luôn
             updateSidebarPending(data.orders.pending);
 
+            // 2. So sánh chữ ký (MD5 gộp các bảng)
             const signature = data.orders.signature + '::' + data.trips.signature;
+            
+            // Nếu chữ ký thay đổi (có dữ liệu mới trong DB so với lần check trước)
             if (lastRealtimeSignature && signature !== lastRealtimeSignature) {
+                // Kích hoạt sự kiện Custom 'adminRealtimeChanged'
+                // Các trang con (như index.php) sẽ lắng nghe sự kiện này và tự gọi Ajax load lại bảng
                 window.dispatchEvent(new CustomEvent('adminRealtimeChanged', { detail: data }));
             }
             lastRealtimeSignature = signature;
         })
-        .catch(() => {})
+        .catch(() => {}) // Im lặng bỏ qua lỗi nếu rớt mạng
         .finally(() => {
-            realtimeBusy = false;
+            realtimeBusy = false; // Cho phép request tiếp theo chạy
         });
     }
 
     document.addEventListener('DOMContentLoaded', () => {
-        pollAdminRealtime();
-        setInterval(pollAdminRealtime, 3000);
+        pollAdminRealtime(); // Chạy ngay khi load trang
+        setInterval(pollAdminRealtime, 3000); // Lặp lại request mỗi 3 giây (3000ms)
     });
 })();
 </script>

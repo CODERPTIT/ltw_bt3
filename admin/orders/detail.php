@@ -1,17 +1,33 @@
 <?php
+/**
+ * admin/orders/detail.php
+ * 
+ * TỔNG QUAN FILE (FILE OVERVIEW):
+ * - Hiển thị thông tin Chi tiết của một Đơn hàng cụ thể dựa vào `id` trên URL.
+ * - Giao diện được thiết kế dạng thẻ (Card) chia làm 3 phần: Thông tin đơn hàng (trạng thái, mã vé, tiền), 
+ *   Thông tin khách hàng (tên, SĐT, email), và Thông tin hành trình (bến đi, bến đến, danh sách mã ghế).
+ * - Cung cấp các nút Action cho Admin thao tác trực tiếp: Duyệt giữ chỗ, Xác nhận thu tiền mặt, Huỷ vé, In vé.
+ * - Các nút thao tác sẽ POST sang file `update_status.php` để xử lý CSDL và quay ngược trở lại trang này.
+ */
 // admin/orders/detail.php
 require '../../db.php';
 require '../auth_check.php';
 
-$id = (int)($_GET['id'] ?? 0);
+$id = (int)($_GET['id'] ?? 0); // Lấy mã đơn hàng từ URL
 if (!$id) { header('Location: /admin/orders/'); exit; }
 
+// --- 1. LẤY THÔNG TIN CHUNG CỦA ĐƠN HÀNG VÀ CHUYẾN ĐI ---
 $order = $pdo->prepare("
     SELECT o.order_id AS id, o.ticket_code, c.name AS customer_name, c.phoneNum AS phone, c.email, o.total AS total_amount, o.status, o.booking_date AS created_at,
            o.payment_method, o.paid_at, o.pickup_type, o.pickup_address,
            t.depart_time AS departure_time, t.price AS price_base,
+           
+           -- Nối bảng để lấy tên Bến Đi và Tỉnh Đi
            l1.station AS from_loc, l1.province AS from_addr,
+           -- Nối bảng để lấy tên Bến Đến và Tỉnh Đến
            l2.station AS to_loc,   l2.province AS to_addr,
+           
+           -- Fake Biển số xe vì Database chưa có bảng Xe (Vehicle) chi tiết
            'Tự động cấp' AS license_plate, 'Xe ' AS vehicle_name, t.type AS vehicle_type
 
     FROM `Order` o
@@ -23,12 +39,15 @@ $order = $pdo->prepare("
 ");
 $order->execute([$id]);
 $order = $order->fetch();
+
+// Nếu không tìm thấy đơn, chuyển hướng về trang danh sách
 if (!$order) { header('Location: /admin/orders/'); exit; }
 
+// --- 2. LẤY DANH SÁCH MÃ GHẾ ĐÃ ĐẶT CHO ĐƠN NÀY ---
 $seats = $pdo->prepare("
     SELECT seat_code, 'standard' AS seat_type FROM Seat
     WHERE order_id = ?
-    ORDER BY seat_code
+    ORDER BY seat_code -- Sắp xếp theo tên ghế (VD: A01, A02)
 ");
 $seats->execute([$id]);
 $seats = $seats->fetchAll();

@@ -1,12 +1,23 @@
 <?php
+/**
+ * admin/trips/passengers.php
+ * 
+ * TỔNG QUAN FILE (FILE OVERVIEW):
+ * - Trang Danh sách Hành khách của một chuyến xe cụ thể.
+ * - Thống kê nhanh: Tổng số khách, Tổng số ghế đã đặt, và Số vé đã thanh toán.
+ * - Hiển thị danh sách khách hàng tham gia chuyến đi, thông tin liên lạc (SĐT), các ghế họ ngồi và trạng thái thanh toán.
+ * - Cung cấp tính năng In danh sách (Print) cho tài xế/lơ xe kiểm tra vé khi khách lên xe.
+ */
 // admin/trips/passengers.php — Danh sách hành khách của một chuyến
 require '../../db.php';
 require '../auth_check.php';
 
+// Lấy ID chuyến xe từ URL (VD: ?id=15)
 $trip_id = (int)($_GET['id'] ?? 0);
 if (!$trip_id) { header('Location: /admin/trips/'); exit; }
 
-// Thông tin chuyến
+// --- 1. TRUY VẤN THÔNG TIN CHUYẾN XE ---
+// JOIN bảng Location 2 lần để lấy tên bến đi (l1) và bến đến (l2)
 $trip = $pdo->prepare("
     SELECT t.*, l1.station AS from_loc, l1.province AS from_province,
            l2.station AS to_loc, l2.province AS to_province
@@ -17,26 +28,41 @@ $trip = $pdo->prepare("
 ");
 $trip->execute([$trip_id]);
 $trip = $trip->fetch();
+
+// Nếu chuyến xe không tồn tại, quay về trang danh sách
 if (!$trip) { header('Location: /admin/trips/'); exit; }
 
-// Danh sách hành khách (join Order + Customer + Seat)
+// --- 2. TRUY VẤN DANH SÁCH KHÁCH HÀNG THAM GIA CHUYẾN NÀY ---
+// Kết nối bảng Order (lấy đơn hàng) với Customer (lấy tên khách) và Seat (lấy ghế)
 $passengers = $pdo->prepare("
     SELECT o.order_id, o.ticket_code, o.status, o.total, o.booking_date,
            o.pickup_type, o.pickup_address,
            c.name AS cus_name, c.phoneNum, c.email,
+           -- Gộp tất cả các ghế của 1 đơn hàng thành 1 chuỗi phân cách bởi dấu phẩy (VD: A01, A02)
            GROUP_CONCAT(s.seat_code ORDER BY s.seat_code SEPARATOR ', ') AS seats,
+           -- Đếm số lượng ghế đã đặt trong đơn hàng này
            COUNT(s.seat_id) AS seat_count
     FROM `Order` o
     JOIN Customer c ON o.cus_id = c.cus_id
     LEFT JOIN Seat s ON s.order_id = o.order_id
+    
+    -- Chỉ lấy các đơn thuộc chuyến này và loại trừ các đơn đã bị huỷ
     WHERE o.trip_id = ? AND o.status != 'cancelled'
+    
+    -- Phải dùng GROUP BY vì 1 đơn hàng có thể có nhiều ghế (nhiều dòng bảng Seat)
     GROUP BY o.order_id
+    
+    -- Sắp xếp theo ngày giờ đặt vé sớm nhất lên trước
     ORDER BY o.booking_date ASC
 ");
 $passengers->execute([$trip_id]);
 $passengers = $passengers->fetchAll();
 
+// --- 3. TÍNH TOÁN THỐNG KÊ NHANH ---
+// Tính tổng số lượng ghế đã được đặt bằng cách lấy tổng của cột 'seat_count' trong mảng kết quả
 $total_seats_booked = array_sum(array_column($passengers, 'seat_count'));
+
+// Đặt tiêu đề cho tab trình duyệt
 $page_title = 'Hành Khách - Chuyến #' . $trip_id;
 
 ob_start();
