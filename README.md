@@ -60,6 +60,8 @@ Nếu Windows hiện hộp thoại xin quyền Administrator thì bấm **Yes**.
 
 Sau khi chạy xong, mở XAMPP Control Panel, Stop rồi Start lại `Apache` và `MySQL`.
 
+Nếu XAMPP hiển thị `Apache` màu xanh với port `8089` và `MySQL` màu xanh với port `3310` thì đã chạy đúng. Một vài dòng cảnh báo màu đỏ cũ trong khung log có thể bỏ qua nếu trạng thái cuối cùng là `running`.
+
 ### 4. Import database tự động
 
 Khi `MySQL` đã Start, quay lại VS Code Terminal và chạy tiếp:
@@ -68,13 +70,22 @@ Khi `MySQL` đã Start, quay lại VS Code Terminal và chạy tiếp:
 .\scripts\import-db-xampp.bat
 ```
 
-Lệnh này sẽ tự tạo database `busticket` và import `database.sql`.
+Nếu script hỏi mật khẩu root MySQL:
+
+- Nếu MySQL không có mật khẩu: bấm Enter.
+- Nếu MySQL có mật khẩu: nhập đúng mật khẩu root rồi bấm Enter.
+
+Lệnh này sẽ reset database `busticket`, import lại `database.sql`, cập nhật `DB_PASS` trong file `.env` và ghi mật khẩu root vào cấu hình phpMyAdmin nếu bạn có nhập mật khẩu.
+
+Lưu ý: bước import sẽ xóa database `busticket` cũ rồi tạo lại dữ liệu mẫu, nên chỉ dùng cho cài đặt/demo hoặc khi muốn reset dữ liệu.
 
 Muốn kiểm tra database thì mở:
 
 ```text
 http://localhost:8089/phpmyadmin
 ```
+
+phpMyAdmin được cấu hình tự đăng nhập bằng user `root`. Nếu bạn đổi mật khẩu root MySQL, hãy chạy lại `.\scripts\import-db-xampp.bat` và nhập mật khẩu mới để script cập nhật lại cấu hình.
 
 ### 5. Mở website
 
@@ -98,8 +109,6 @@ password: admin123
 ```
 
 Không mở bằng `http://localhost/ltw-bt3` vì dự án dùng nhiều đường dẫn bắt đầu bằng `/`, dễ lỗi CSS, link và redirect.
-
-Nếu MySQL có mật khẩu root, mở file `.env` và điền mật khẩu vào `DB_PASS`.
 
 ## Chạy nhanh bằng Docker
 

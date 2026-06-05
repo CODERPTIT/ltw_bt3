@@ -9,7 +9,7 @@ if %errorlevel% neq 0 (
 )
 
 cd /d "%~dp0.."
-powershell -ExecutionPolicy Bypass -File ".\scripts\setup-xampp.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\scripts\setup-xampp.ps1"
 
 echo.
 echo Neu script bao thanh cong:

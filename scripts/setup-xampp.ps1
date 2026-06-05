@@ -40,17 +40,22 @@ Assert-Admin
 
 $projectPath = Split-Path -Parent $PSScriptRoot
 $documentRoot = $projectPath
+$phpMyAdminPath = Join-Path $XamppPath "phpMyAdmin"
 
 $httpdConf = Join-Path $XamppPath "apache\conf\httpd.conf"
 $vhostsConf = Join-Path $XamppPath "apache\conf\extra\httpd-vhosts.conf"
 $mysqlIni = Join-Path $XamppPath "mysql\bin\my.ini"
 $phpmyadminConfig = Join-Path $XamppPath "phpMyAdmin\config.inc.php"
+$xamppControlIni = Join-Path $XamppPath "xampp-control.ini"
 $hostsFile = "$env:SystemRoot\System32\drivers\etc\hosts"
 
 Backup-File $httpdConf
 Backup-File $vhostsConf
 Backup-File $mysqlIni
 Backup-File $phpmyadminConfig
+if (Test-Path $xamppControlIni) {
+    Backup-File $xamppControlIni
+}
 Backup-File $hostsFile
 
 Replace-Or-Append $httpdConf "(?m)^\s*Listen\s+\d+\s*$" "Listen $ApachePort"
@@ -63,9 +68,17 @@ $vhostBlock = @"
 <VirtualHost *:$ApachePort>
     DocumentRoot "$($documentRoot -replace "\\", "/")"
     ServerName $HostName
+    ServerAlias localhost 127.0.0.1
+
+    Alias /phpmyadmin "$($phpMyAdminPath -replace "\\", "/")"
 
     <Directory "$($documentRoot -replace "\\", "/")">
         AllowOverride All
+        Require all granted
+    </Directory>
+
+    <Directory "$($phpMyAdminPath -replace "\\", "/")">
+        AllowOverride AuthConfig
         Require all granted
     </Directory>
 </VirtualHost>
@@ -82,9 +95,30 @@ $mysqlContent = $mysqlContent -replace "(?m)^port\s*=\s*\d+\s*$", "port=$MysqlPo
 Set-Content -Path $mysqlIni -Value $mysqlContent -Encoding ASCII
 
 $pmaContent = Get-Content $phpmyadminConfig -Raw
-$portPattern = "`$cfg\['Servers'\]\[`$i\]\['port'\]"
-$portAssignPattern = "`$cfg\['Servers'\]\[`$i\]\['port'\]\s*=\s*'?\d+'?;"
-$hostAssignPattern = "(`$cfg\['Servers'\]\[`$i\]\['host'\]\s*=\s*.*?;)"
+$pmaContent = $pmaContent -replace '\$cfg\[''Servers''\]\[\$i\]\[''auth_type''\]\s*=\s*''.*?'';', '$cfg[''Servers''][$i][''auth_type''] = ''config'';'
+$pmaContent = $pmaContent -replace '\$cfg\[''Servers''\]\[\$i\]\[''host''\]\s*=\s*''.*?'';', '$cfg[''Servers''][$i][''host''] = ''127.0.0.1'';'
+$pmaContent = $pmaContent -replace '(?m)^\s*\$cfg\[''Servers''\]\[\$i\]\[''user''\]\s*=.*?;\s*$', '$cfg[''Servers''][$i][''user''] = ''root'';'
+$pmaContent = $pmaContent -replace '(?m)^\s*\$cfg\[''Servers''\]\[\$i\]\[''password''\]\s*=.*?;\s*$', '$cfg[''Servers''][$i][''password''] = '''';'
+$pmaContent = $pmaContent -replace '(?m)^\s*\$cfg\[''Servers''\]\[\$i\]\[''controluser''\]\s*=.*?;\s*$', ''
+$pmaContent = $pmaContent -replace '(?m)^\s*\$cfg\[''Servers''\]\[\$i\]\[''controlpass''\]\s*=.*?;\s*$', ''
+
+if ($pmaContent -notmatch '\$cfg\[''Servers''\]\[\$i\]\[''user''\]') {
+    $pmaContent = $pmaContent -replace '(\$cfg\[''Servers''\]\[\$i\]\[''auth_type''\]\s*=.*?;)', ('$1' + "`r`n" + '$cfg[''Servers''][$i][''user''] = ''root'';')
+}
+
+if ($pmaContent -notmatch '\$cfg\[''Servers''\]\[\$i\]\[''password''\]') {
+    $pmaContent = $pmaContent -replace '(\$cfg\[''Servers''\]\[\$i\]\[''user''\]\s*=.*?;)', ('$1' + "`r`n" + '$cfg[''Servers''][$i][''password''] = '''';')
+}
+
+if ($pmaContent -notmatch '\$cfg\[''blowfish_secret''\]\s*=\s*''.+?'';') {
+    $pmaContent = $pmaContent -replace '(\<\?php\s*)', ('$1' + "`r`n" + '$cfg[''blowfish_secret''] = ''ltw-bt3-local-xampp-secret-32'';' + "`r`n")
+} elseif ($pmaContent -match '\$cfg\[''blowfish_secret''\]\s*=\s*'''';') {
+    $pmaContent = $pmaContent -replace '\$cfg\[''blowfish_secret''\]\s*=\s*'''';', '$cfg[''blowfish_secret''] = ''ltw-bt3-local-xampp-secret-32'';'
+}
+
+$portPattern = '\$cfg\[''Servers''\]\[\$i\]\[''port''\]'
+$portAssignPattern = '\$cfg\[''Servers''\]\[\$i\]\[''port''\]\s*=\s*''?\d+''?;'
+$hostAssignPattern = '(\$cfg\[''Servers''\]\[\$i\]\[''host''\]\s*=\s*.*?;)'
 $portLine = "`$cfg['Servers'][`$i]['port'] = '$MysqlPort';"
 if ($pmaContent -match $portPattern) {
     $pmaContent = $pmaContent -replace $portAssignPattern, $portLine
@@ -92,6 +126,13 @@ if ($pmaContent -match $portPattern) {
     $pmaContent = $pmaContent -replace $hostAssignPattern, ('$1' + "`r`n" + $portLine)
 }
 Set-Content -Path $phpmyadminConfig -Value $pmaContent -Encoding ASCII
+
+if (Test-Path $xamppControlIni) {
+    $controlContent = Get-Content $xamppControlIni -Raw
+    $controlContent = $controlContent -replace "(?m)^Apache\s*=\s*\d+\s*$", "Apache=$ApachePort"
+    $controlContent = $controlContent -replace "(?m)^MySQL\s*=\s*\d+\s*$", "MySQL=$MysqlPort"
+    Set-Content -Path $xamppControlIni -Value $controlContent -Encoding ASCII
+}
 
 $hostsContent = Get-Content $hostsFile -Raw
 if ($hostsContent -notmatch "(?m)^\s*127\.0\.0\.1\s+$([regex]::Escape($HostName))\s*$") {
