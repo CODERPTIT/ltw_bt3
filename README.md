@@ -48,48 +48,27 @@ Code -> Download ZIP
 
 Sau đó giải nén source code.
 
-### 3. Chạy script cấu hình
+### 3. Chạy cấu hình tự động trong VS Code Terminal
 
-Mở PowerShell bằng quyền Administrator, đi vào thư mục dự án rồi chạy:
-
-```powershell
-cd duong-dan-toi-thu-muc-du-an
-powershell -ExecutionPolicy Bypass -File .\scripts\setup-xampp.ps1
-```
-
-Ví dụ nếu dự án nằm ở `C:\xampp\htdocs\ltw-bt3`:
+Mở dự án bằng VS Code, mở Terminal và chạy:
 
 ```powershell
-cd C:\xampp\htdocs\ltw-bt3
-powershell -ExecutionPolicy Bypass -File .\scripts\setup-xampp.ps1
+.\scripts\setup-xampp.bat
 ```
 
-Script sẽ tự:
+Nếu Windows hiện hộp thoại xin quyền Administrator thì bấm **Yes**. Lệnh này sẽ tự cấu hình XAMPP, tạo `.env`, đổi cổng tránh conflict và tạo VirtualHost `transspeed.local`.
 
-- Đổi Apache sang cổng `8089`.
-- Đổi MySQL sang cổng `3310`.
-- Tạo VirtualHost `transspeed.local`.
-- Thêm dòng `127.0.0.1 transspeed.local` vào file hosts.
-- Tạo file `.env` từ `.env.example`.
-- Tạo bản sao lưu `.bak` cho các file cấu hình trước khi sửa.
+Sau khi chạy xong, mở XAMPP Control Panel, Stop rồi Start lại `Apache` và `MySQL`.
 
-Sau khi script chạy xong, mở XAMPP Control Panel, Stop rồi Start lại `Apache` và `MySQL`.
+### 4. Import database tự động
 
-### 4. Import database
-
-Sau khi `MySQL` đã Start, chạy lệnh này trong thư mục dự án:
+Khi `MySQL` đã Start, quay lại VS Code Terminal và chạy tiếp:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\import-db-xampp.ps1
+.\scripts\import-db-xampp.bat
 ```
 
-Script sẽ tự tạo database `busticket` và import file `database.sql`.
-
-Nếu MySQL có mật khẩu root, chạy:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\import-db-xampp.ps1 -MysqlPassword "mat-khau-root"
-```
+Lệnh này sẽ tự tạo database `busticket` và import `database.sql`.
 
 Muốn kiểm tra database thì mở:
 
