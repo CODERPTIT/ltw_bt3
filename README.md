@@ -1,154 +1,170 @@
-# TransSpeed - He thong dat ve xe khach
+# TransSpeed - Hệ thống đặt vé xe khách
 
-Du an demo dat ve xe khach bang PHP thuan, MySQL, Bootstrap va Docker.
+Dự án demo đặt vé xe khách bằng PHP thuần, MySQL, Bootstrap, Docker và XAMPP.
 
-## Can cai gi?
+## Chạy nhanh bằng XAMPP trên máy khác
 
-Neu chay bang Docker, ban chi can cai:
+Mục này dùng khi copy/pull dự án sang một máy Windows khác và muốn chạy bằng XAMPP. Không cần cài PHP riêng vì XAMPP đã có sẵn Apache, PHP, MySQL/MariaDB và phpMyAdmin.
 
-- Git
-- Docker Desktop
+Script `scripts/setup-xampp.ps1` sẽ tự cấu hình giúp:
 
-Khong can cai rieng PHP, Apache, MySQL, XAMPP hay WAMP. Docker se tu tao moi truong PHP + Apache + MySQL dung theo cau hinh cua du an.
+| Dịch vụ | Cổng dùng |
+| --- | --- |
+| Website/Apache | 8089 |
+| Database/MySQL | 3310 |
+| phpMyAdmin | http://localhost:8089/phpmyadmin |
 
-Luu y: Docker Desktop can Windows 10/11 64-bit. Neu may la Windows 32-bit thi xem muc "May Windows 32-bit" ben duoi.
+### 1. Tải và cài XAMPP
 
-## Cai dat lan dau tren may moi
-
-Lam phan nay neu may chua co Git hoac Docker.
-
-### 0. Kiem tra may 64-bit hay 32-bit
-
-Tren Windows, mo PowerShell va chay:
+Kiểm tra máy 64-bit hay 32-bit bằng PowerShell:
 
 ```powershell
 [Environment]::Is64BitOperatingSystem
 ```
 
-Ket qua:
+- Nếu kết quả là `True`: tải XAMPP Windows tại `https://www.apachefriends.org/download.html`, chọn bản PHP 8.0 trở lên.
+- Nếu kết quả là `False`: dùng WampServer 32-bit tại `https://www.wampserver.com/version/32bits/` hoặc XAMPP archive tại `https://sourceforge.net/projects/xampp/files/XAMPP%20Windows/`, vẫn phải chọn bản PHP 8.0 trở lên.
 
-- `True`: Windows 64-bit, co the cai Docker Desktop neu may du yeu cau.
-- `False`: Windows 32-bit, khong dung Docker Desktop; xem muc "May Windows 32-bit".
+Cài XAMPP vào thư mục mặc định:
 
-Co the xem them thong tin he dieu hanh:
-
-```powershell
-Get-ComputerInfo | Select-Object OsName, OsArchitecture, WindowsVersion
+```text
+C:\xampp
 ```
 
-Neu dung CMD:
+### 2. Tải source code
 
-```bat
-wmic os get osarchitecture
-```
-
-Ket qua se hien `64-bit` hoac `32-bit`.
-
-Tren macOS/Linux:
-
-```bash
-uname -m
-```
-
-Ket qua thuong gap:
-
-- `x86_64`, `amd64`, `arm64`, `aarch64`: 64-bit.
-- `i386`, `i686`: 32-bit.
-
-### 1. Cai Git
-
-Git dung de tai source code tu GitHub ve may.
-
-Tren Windows:
-
-- Vao trang: https://git-scm.com/download/win
-- Tai ban Git for Windows.
-- Chay file installer vua tai.
-- Cac buoc cai dat co the de mac dinh va bam Next den khi cai xong.
-- Sau khi cai xong, mo PowerShell hoac Git Bash va kiem tra:
-
-```bash
-git --version
-```
-
-Neu lenh hien ra version, vi du `git version ...`, la Git da cai thanh cong.
-
-Tren macOS/Linux:
-
-- Tai theo he dieu hanh tai: https://git-scm.com/downloads
-- Cai xong thi kiem tra bang lenh `git --version`.
-
-### 2. Cai Docker Desktop
-
-Docker dung de tao san moi truong PHP + Apache + MySQL cho du an.
-
-Tren Windows:
-
-- Vao trang: https://www.docker.com/products/docker-desktop/
-- Bam Download for Windows.
-- Chay file Docker Desktop Installer.
-- Khi cai dat, neu co tuy chon WSL 2 thi giu mac dinh.
-- Cai xong thi restart may neu Docker yeu cau.
-- Mo Docker Desktop.
-- Doi den khi Docker Desktop hien trang thai dang chay.
-
-Neu Docker bao loi lien quan WSL tren Windows, mo PowerShell bang quyen Administrator va chay:
-
-```bash
-wsl --update
-```
-
-Sau do restart may va mo lai Docker Desktop.
-
-Kiem tra Docker:
-
-```bash
-docker --version
-docker compose version
-```
-
-Neu 2 lenh tren deu hien version la Docker da cai thanh cong.
-
-Tren macOS/Linux:
-
-- Tai Docker Desktop theo he dieu hanh tai: https://www.docker.com/products/docker-desktop/
-- Cai xong, mo Docker Desktop va kiem tra bang `docker --version`, `docker compose version`.
-
-### 3. Kiem tra day du
-
-Mo PowerShell, Terminal hoac Git Bash va chay:
-
-```bash
-git --version
-docker --version
-docker compose version
-```
-
-Neu 3 lenh tren deu hien version thi may da san sang chay du an.
-
-## Chay nhanh bang Docker
-
-1. Clone du an:
+Nếu máy có Git:
 
 ```bash
 git clone <repo-url>
 cd ltw-bt3
 ```
 
-Thay `<repo-url>` bang link GitHub cua du an, vi du:
+Nếu không có Git, vào GitHub của dự án và chọn:
 
-```bash
-git clone https://github.com/username/ltw-bt3.git
-cd ltw-bt3
+```text
+Code -> Download ZIP
 ```
 
-2. Chay app:
+Sau đó giải nén source code.
+
+### 3. Chạy script cấu hình
+
+Mở PowerShell bằng quyền Administrator, đi vào thư mục dự án rồi chạy:
+
+```powershell
+cd duong-dan-toi-thu-muc-du-an
+powershell -ExecutionPolicy Bypass -File .\scripts\setup-xampp.ps1
+```
+
+Ví dụ nếu dự án nằm ở `C:\xampp\htdocs\ltw-bt3`:
+
+```powershell
+cd C:\xampp\htdocs\ltw-bt3
+powershell -ExecutionPolicy Bypass -File .\scripts\setup-xampp.ps1
+```
+
+Script sẽ tự:
+
+- Đổi Apache sang cổng `8089`.
+- Đổi MySQL sang cổng `3310`.
+- Tạo VirtualHost `transspeed.local`.
+- Thêm dòng `127.0.0.1 transspeed.local` vào file hosts.
+- Tạo file `.env` từ `.env.example`.
+- Tạo bản sao lưu `.bak` cho các file cấu hình trước khi sửa.
+
+Sau khi script chạy xong, mở XAMPP Control Panel, Stop rồi Start lại `Apache` và `MySQL`.
+
+### 4. Import database
+
+Sau khi `MySQL` đã Start, chạy lệnh này trong thư mục dự án:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\import-db-xampp.ps1
+```
+
+Script sẽ tự tạo database `busticket` và import file `database.sql`.
+
+Nếu MySQL có mật khẩu root, chạy:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\import-db-xampp.ps1 -MysqlPassword "mat-khau-root"
+```
+
+Muốn kiểm tra database thì mở:
+
+```text
+http://localhost:8089/phpmyadmin
+```
+
+### 5. Mở website
+
+Trang khách hàng:
+
+```text
+http://transspeed.local:8089
+```
+
+Trang admin:
+
+```text
+http://transspeed.local:8089/admin/dashboard.php
+```
+
+Tài khoản admin:
+
+```text
+username: admin
+password: admin123
+```
+
+Không mở bằng `http://localhost/ltw-bt3` vì dự án dùng nhiều đường dẫn bắt đầu bằng `/`, dễ lỗi CSS, link và redirect.
+
+Nếu MySQL có mật khẩu root, mở file `.env` và điền mật khẩu vào `DB_PASS`.
+
+## Chạy nhanh bằng Docker
+
+Cách này phù hợp với máy Windows 10/11 64-bit đã cài Docker Desktop.
+
+### Cần cài gì?
+
+- Git
+- Docker Desktop
+
+Không cần cài riêng PHP, Apache, MySQL, XAMPP hay WAMP. Docker sẽ tự tạo môi trường PHP + Apache + MySQL đúng theo cấu hình của dự án.
+
+### Cài Docker Desktop
+
+Tải Docker Desktop tại:
+
+```text
+https://www.docker.com/products/docker-desktop/
+```
+
+Sau khi cài xong, mở Docker Desktop và kiểm tra:
 
 ```bash
+docker --version
+docker compose version
+```
+
+Nếu Docker báo lỗi liên quan WSL trên Windows, mở PowerShell bằng quyền Administrator và chạy:
+
+```bash
+wsl --update
+```
+
+Sau đó restart máy và mở lại Docker Desktop.
+
+### Chạy dự án
+
+```bash
+git clone <repo-url>
+cd ltw-bt3
 docker compose up -d --build
 ```
 
-3. Mo trinh duyet:
+Mở trình duyệt:
 
 ```text
 Frontend:   http://localhost:8088
@@ -156,20 +172,18 @@ Admin:      http://localhost:8088/admin/dashboard.php
 phpMyAdmin: http://localhost:8081
 ```
 
-Tai khoan admin mac dinh:
+Tài khoản admin:
 
 ```text
 username: admin
 password: admin123
 ```
 
-Lan dau chay, MySQL se tu tao database `busticket` va import du lieu mau tu `database.sql`.
+Lần đầu chạy, MySQL sẽ tự tạo database `busticket` và import dữ liệu mẫu từ `database.sql`.
 
-Tom lai: voi cach nay, nguoi pull code ve chi can Git + Docker Desktop. Khong can cai PHP tren may.
+### Lệnh Docker hay dùng
 
-## Lenh hay dung
-
-Dung container:
+Dừng container:
 
 ```bash
 docker compose down
@@ -181,175 +195,83 @@ Xem log:
 docker compose logs -f app
 ```
 
-Reset database ve du lieu mau:
+Reset database về dữ liệu mẫu:
 
 ```bash
 docker compose down -v
 docker compose up -d --build
 ```
 
-Luu y: lenh `down -v` se xoa volume database Docker hien tai.
+Lưu ý: lệnh `down -v` sẽ xóa volume database Docker hiện tại.
 
-## Cau hinh cong mac dinh
+### Cổng Docker mặc định
 
-| Dich vu | Cong tren may | Ghi chu |
+| Dịch vụ | Cổng trên máy | Ghi chú |
 | --- | --- | --- |
-| PHP/Apache | 8088 | Website chinh |
-| phpMyAdmin | 8081 | Quan ly database |
-| MySQL | 3307 | Tranh trung voi MySQL/XAMPP local cong 3306 |
+| PHP/Apache | 8088 | Website chính |
+| phpMyAdmin | 8081 | Quản lý database |
+| MySQL | 3307 | Tránh trùng với MySQL/XAMPP local cổng 3306 |
 
-Thong tin database trong Docker:
+Thông tin database trong Docker:
 
 ```text
 Host trong container: db
-Host tu may tinh:     localhost
-Port tu may tinh:     3307
+Host từ máy tính:     localhost
+Port từ máy tính:     3307
 Database:             busticket
 User:                 busticket
 Password:             busticket123
 Root password:        root123
 ```
 
-## May Windows 32-bit
+## Máy Windows 32-bit
 
-Windows 32-bit khong chay duoc Docker Desktop hien dai. Khi do dung WampServer/XAMPP 32-bit va import database thu cong.
+Windows 32-bit không chạy được Docker Desktop hiện đại. Khi đó hãy dùng WampServer 32-bit hoặc XAMPP 32-bit trong archive.
 
-Quan trong: du an can PHP 8.0 tro len. Khong dung ban WampServer/XAMPP qua cu chi co PHP 5.x hoac PHP 7.x.
+Lưu ý quan trọng: dự án cần PHP 8.0 trở lên. Không dùng bản WampServer/XAMPP quá cũ chỉ có PHP 5.x hoặc PHP 7.x.
 
-Khuyen nghi: dung WampServer 32-bit archive chinh thuc:
+Link WampServer 32-bit:
 
 ```text
 https://www.wampserver.com/version/32bits/
 ```
 
-Neu dung XAMPP, trang tai chinh hien chu yeu dua ban Windows 64-bit. Voi may 32-bit, can tim ban XAMPP cu hon trong archive/SourceForge cua Apache Friends:
+Link archive XAMPP Windows:
 
 ```text
 https://sourceforge.net/projects/xampp/files/XAMPP%20Windows/
 ```
 
-### Lay source code tren may 32-bit
+Sau khi cài được XAMPP/WampServer có PHP 8.0 trở lên, làm theo mục **Chạy nhanh bằng XAMPP trên máy khác** ở đầu file.
 
-Neu cai duoc Git thi clone nhu binh thuong:
+## Chức năng chính
 
-```bash
-git clone <repo-url>
-```
+- Khách hàng tìm chuyến, chọn ghế, nhập thông tin và đặt vé.
+- Admin đăng nhập, xem dashboard và quản lý chuyến xe.
+- Admin xem đơn hàng, duyệt đơn, xác nhận thu tiền, hủy đơn và in vé.
+- Admin quản lý bến xe, điểm đi và điểm đến.
 
-Neu khong cai duoc Git, vao GitHub cua du an va tai file ZIP:
-
-```text
-Code -> Download ZIP
-```
-
-Sau do giai nen thu muc source code.
-
-### Cai bang WampServer 32-bit
-
-1. Tai WampServer 32-bit tu link tren.
-2. Cai dat WampServer, co the de cau hinh mac dinh. Dam bao ban cai co PHP 8.0 tro len.
-3. Mo WampServer.
-4. Cho icon WampServer chuyen sang mau xanh.
-5. Copy source code vao thu muc web, vi du:
-
-```text
-C:\wamp\www\ltw-bt3
-```
-
-Neu thu muc WampServer khac, dung thu muc `www` trong noi ban da cai.
-
-6. Mo phpMyAdmin:
-
-```text
-http://localhost/phpmyadmin
-```
-
-7. Tao database moi ten:
-
-```text
-busticket
-```
-
-8. Chon database `busticket`, vao tab Import, chon file:
-
-```text
-database.sql
-```
-
-9. Copy file `.env.example` thanh `.env`.
-
-10. Sua file `.env` nhu sau:
-
-```env
-DB_HOST=localhost
-DB_PORT=3306
-DB_NAME=busticket
-DB_USER=root
-DB_PASS=
-```
-
-11. Mo website:
-
-```text
-http://localhost/ltw-bt3
-```
-
-Admin:
-
-```text
-http://localhost/ltw-bt3/admin/dashboard.php
-```
-
-Tai khoan admin:
-
-```text
-username: admin
-password: admin123
-```
-
-### Loi thuong gap tren Windows 32-bit
-
-- Neu trang bao khong ket noi database: kiem tra WampServer da bat MySQL/MariaDB chua, database co ten `busticket` chua, va `.env` co dung user/password khong.
-- Neu mo web thay download file PHP thay vi chay PHP: Apache/PHP cua WampServer chua chay dung, hay restart WampServer.
-- Neu cong 80 bi chiem: doi cong Apache trong WampServer hoac tat ung dung dang dung cong 80.
-
-## Chay khong dung Docker
-
-Neu muon chay bang XAMPP/WAMP:
-
-1. Tao database ten `busticket`.
-2. Import file `database.sql`.
-3. Copy `.env.example` thanh `.env` va sua thong tin database neu can.
-4. Dat source code vao thu muc web server.
-5. Mo app qua virtual host/local URL cua ban.
-
-## Chuc nang chinh
-
-- Khach hang tim chuyen, chon ghe, nhap thong tin va dat ve.
-- Admin dang nhap, xem dashboard, quan ly chuyen xe.
-- Admin xem don hang, duyet don, xac nhan thu tien, huy don va in ve.
-- Admin quan ly ben xe/diem di/diem den.
-
-## Cau truc du an
+## Cấu trúc dự án
 
 ```text
 ltw-bt3/
-|-- admin/                 # Man hinh quan tri
-|   |-- locations/         # Quan ly ben xe
-|   |-- orders/            # Quan ly don hang
-|   |-- trips/             # Quan ly chuyen xe
+|-- admin/                 # Màn hình quản trị
+|   |-- locations/         # Quản lý bến xe
+|   |-- orders/            # Quản lý đơn hàng
+|   |-- trips/             # Quản lý chuyến xe
 |   |-- auth_check.php
 |   |-- dashboard.php
 |   |-- layout.php
 |   `-- access_denied.php
-|-- docker/                # Cau hinh Docker/Apache/PHP
-|-- assets/                # CSS va tai nguyen tinh
-|-- booking.php            # Chon ghe
-|-- checkout.php           # Nhap thong tin dat ve
-|-- process_booking.php    # Xu ly tao don
-|-- result.php             # Ket qua/ve dien tu
-|-- search.php             # Tim chuyen
-|-- index.php              # Trang chu
+|-- docker/                # Cấu hình Docker/Apache/PHP
+|-- scripts/               # Script hỗ trợ cấu hình XAMPP
+|-- assets/                # CSS và tài nguyên tĩnh
+|-- booking.php            # Chọn ghế
+|-- checkout.php           # Nhập thông tin đặt vé
+|-- process_booking.php    # Xử lý tạo đơn
+|-- result.php             # Kết quả/vé điện tử
+|-- search.php             # Tìm chuyến
+|-- index.php              # Trang chủ
 |-- login.php
 |-- login_process.php
 |-- logout.php
@@ -358,17 +280,17 @@ ltw-bt3/
 `-- docker-compose.yml
 ```
 
-## Luong chay nhanh
+## Luồng chạy nhanh
 
-1. Mo trang chu va tim chuyen.
-2. Chon chuyen, chon ghe, nhap thong tin khach hang.
-3. Dat ve va xem trang ket qua.
-4. Dang nhap admin.
-5. Vao Don hang de duyet/xac nhan/in ve.
-6. Vao Quan ly chuyen hoac Ben xe neu can trinh bay phan quan tri.
+1. Mở trang chủ và tìm chuyến.
+2. Chọn chuyến, chọn ghế, nhập thông tin khách hàng.
+3. Đặt vé và xem trang kết quả.
+4. Đăng nhập admin.
+5. Vào Đơn hàng để duyệt, xác nhận hoặc in vé.
+6. Vào Quản lý chuyến hoặc Bến xe nếu cần trình bày phần quản trị.
 
-## Ghi chu khi dua len GitHub
+## Ghi chú khi đưa lên GitHub
 
-- Khong commit file `.env` that. Chi commit `.env.example`.
-- Neu thay doi cau truc database, cap nhat lai `database.sql`.
-- Neu doi cong chay, cap nhat ca `docker-compose.yml` va README.
+- Không commit file `.env` thật. Chỉ commit `.env.example`.
+- Nếu thay đổi cấu trúc database, cập nhật lại `database.sql`.
+- Nếu đổi cổng chạy, cập nhật cả script cấu hình và README.

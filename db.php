@@ -26,7 +26,7 @@ function load_local_env(string $path): void
 load_local_env(__DIR__ . '/.env');
 
 define('DB_HOST',    $_ENV['DB_HOST'] ?? getenv('DB_HOST') ?: 'localhost');
-define('DB_PORT',    $_ENV['DB_PORT'] ?? getenv('DB_PORT') ?: '3306');
+define('DB_PORT',    $_ENV['DB_PORT'] ?? getenv('DB_PORT') ?: '3310');
 define('DB_NAME',    $_ENV['DB_NAME'] ?? getenv('DB_NAME') ?: 'busticket');
 define('DB_USER',    $_ENV['DB_USER'] ?? getenv('DB_USER') ?: 'root');
 define('DB_PASS',    $_ENV['DB_PASS'] ?? getenv('DB_PASS') ?: '');
